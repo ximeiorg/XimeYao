@@ -1,17 +1,22 @@
 //! Windows 端本地语音。
 //!
-//! 共享层的 `xime-speech`（sherpa-onnx 封装）已在 libximecore `75d815d` 移除，
-//! 推理统一改走 candle（`xime-infer` / `xime-speech-service`）。Windows 侧的
-//! 识别器还没移植过去，所以这里拆成两半：
+//! 与 macOS 共用同一套推理内核：模型装载、流式会话、设备选择都在
+//! `xime-speech-service`（其内部走 candle 的 `xime-infer`）。两端的差别只在
+//! **进程形态**：
 //!
-//! - [`registry`]：**纯数据**的模型注册表，原样从旧 `xime-speech` 搬来。它只是
-//!   「模型 id ↔ 文件角色 ↔ 下载地址/校验值」的映射，跟推理后端无关，继续可用；
-//! - [`recognizer`]：与旧 API 同形的**占位实现**，`open()` 一律返回
-//!   [`SpeechError::Unavailable`]。IPC 契约、设置页、下载流程照旧能编译运行，
-//!   只是真正识别会明确报「未接入」，不会假装在工作。
+//! - macOS：输入法在 IMK 进程里，模型与麦克风放在独立的 `xime-speechd` 进程，
+//!   客户端通过 JSON-line 协议调用；
+//! - Windows：`winxime-server` 本来就是常驻后台进程、本来也持有麦克风（WASAPI），
+//!   所以这里**进程内**直接用内核，不额外起守护进程。
 //!
-//! 移植识别器时（接 `xime-infer` 的流式 ASR）只需替换 `recognizer.rs`，本 crate
-//! 的对外 API 不用动。
+//! 模块划分：
+//!
+//! - [`registry`]：模型注册表（id / 展示名 / 下载信息）。注意模型目录布局已经
+//!   改成 candle 的 `config.json + model.safetensors + tokenizer`，旧的
+//!   encoder/decoder/joiner/tokens 四件套字段只对历史包有用，下载流程后续要
+//!   换成 `xime-speech-service::Registry`；
+//! - [`recognizer`]：对外保留 `StreamingRecognizer` 这层 API（`open` / 喂 PCM /
+//!   partial / finalize），内部是 `StreamSession` 的分块编码 + 窗口重解码。
 
 pub mod recognizer;
 pub mod registry;
@@ -19,9 +24,15 @@ pub mod registry;
 pub use recognizer::{SpeechConfig, SpeechError, SpeechProvider, StreamingRecognizer};
 pub use registry::{AsrModelProfile, AsrModelRegistry, ModelChecksum};
 
-/// 语音后端版本串（诊断/日志用）。
+/// 语音内核版本串（诊断/日志用）。
 ///
-/// 旧实现返回 sherpa-onnx C 库版本；现在没有链接任何推理库，如实说明。
+/// 旧实现返回 sherpa-onnx C 库版本；现在推理走 candle，
+/// 这里返回内核 crate 的版本，便于在日志里确认「用的是哪套后端」。
+pub fn backend_version() -> &'static str {
+    concat!("candle via xime-speech-service ", env!("CARGO_PKG_VERSION"))
+}
+
+/// 兼容旧名字（原 `xime-speech` 的 `sherpa_version`）。
 pub fn sherpa_version() -> &'static str {
-    "not-linked (sherpa removed; windows recognizer not ported yet)"
+    backend_version()
 }

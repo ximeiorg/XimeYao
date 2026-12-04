@@ -8,10 +8,12 @@
 - 日期：2026-12-04
 - 状态：生效（仓内改动已提交；本机是 macOS，未做 Windows 构建验证）
 - 背景：libximecore 这段时间做了三处结构调整：① `xime-speech`（sherpa-onnx）在 `75d815d` 被删除，推理改走 candle；② `xime-rime` 与 XimeYi 里那份私有 `RimeEngine` 合并成一份实现（`a5eee25`），API 是两边的并集；③ `xime-ipc`（104 行契约草案）被删除（`d86ee27`），因为三端都没有使用者——本仓实际用的一直是自己仓里的 `winxime-ipc`。
-- 决策：① 新增本地 crate `crates/winxime-speech`：`registry.rs` 原样沿用旧 `xime-speech` 的模型注册表（纯数据，与推理后端无关），`recognizer.rs` 用**同形占位**——`open()` 恒返回 `SpeechError::Unavailable`，其余方法空实现。IPC 契约、设置页、下载流程照旧，只是点语音时会明确报「未接入」而不是假装工作。② 依赖从 `xime-speech` 换成 `winxime-speech`，`speech-cuda` feature 映射到 `winxime-speech/cuda`。③ 删除 `xime-ipc` 依赖（代码里从未使用，全是 `winxime_ipc`）。④ `xime-rime` 调用点无需改动：新实现保留了旧方法名，还补了 `full_deploy` 等 macOS 侧别名。
+- 决策：① 新增本地 crate `crates/winxime-speech`：`registry.rs` 沿用旧 `xime-speech` 的模型注册表，「识别器」直接接到 candle 内核——`xime-speech-service::engine::load()`（内部走 `xime-infer`）+ `StreamSession`（分块编码 + 窗口重解码）。对外保留旧 `StreamingRecognizer` 的 API（`open` / `accept_pcm16` / `accept_pcm32f` / `partial_text` / `finalize` / `reset` / `is_endpoint`），所以 `winxime-server` 的 worker、IPC、设置页不改。**进程形态按 macOS 的思路但不另起守护进程**：`winxime-server` 本来常驻且持有麦克风，内核直接进程内用。② 依赖从 `xime-speech` 换成 `winxime-speech`，`speech-cuda` feature 映射到 `winxime-speech/cuda`（转发 `xime-speech-service/cuda`）。③ 删除 `xime-ipc` 依赖（代码里从未使用，全是 `winxime_ipc`）。④ `xime-rime` 调用点无需改动：新实现保留旧方法名，还补了 `full_deploy` 等 macOS 侧别名。
 - 理由：把「模型清单」和「推理后端」解耦后，语音功能的界面/下载/IPC 可以继续工作，缺失的只有识别本身；用一个明确错误比删掉整条链路更诚实，也给后续移植留了单一改动点（只换 `recognizer.rs`）。
-- 影响与代价：`Cargo.lock` 未在本机重生成（缺 Windows 工具链与 nightly），CI/Windows 开发者首次构建时会自动更新；语音在本版本不可用。
-- 验证方式：`cargo +stable metadata --no-deps` 解析通过（workspace 含 `winxime-speech`，`winxime-server` 的依赖列表里已无 `xime-speech` / `xime-ipc`）；`grep` 确认全仓无 `xime_speech::` 残留、`RimeEngine` 用到的方法都在新 `xime-rime` 中存在。
+- 行为差异（有意）：旧 sherpa 是**真流式** transducer、静音 1.2 秒即结束会话；新内核是「1 秒块 + 窗口重解码」，静音只**定稿当前段**、会话由用户停止结束，因此 `is_endpoint()` 恒为 false。`partial` 返回「已定稿 + 未定稿预览」，视觉上与旧实现等价。
+- 待办：`registry.rs` 里的 encoder/decoder/joiner/tokens 是 sherpa 的目录布局，candle 模型是 `config.json + model.safetensors + tokenizer`；下载/校验流程要改成 `xime-speech-service::Registry`（按目录扫描）。
+- 影响与代价：`Cargo.lock` 未在本机重生成（缺 Windows 工具链与 nightly；且 XimeYao 锁文件里的 sha2 与 libximecore main 的 0.11.3 冲突，需要 `cargo update -p sha2` 才能构建），CI/Windows 开发者首次构建时会更新。
+- 验证方式：`winxime-speech` 单独检出到临时目录、以 path 依赖指向本地 libximecore，`cargo +stable check` 与 `cargo +stable test` 通过（10 项）；`cargo +stable metadata --no-deps` 解析通过（workspace 含 `winxime-speech`，`winxime-server` 依赖里已无 `xime-speech` / `xime-ipc`）；`grep` 确认无 `xime_speech::` 残留、`RimeEngine` 用到的方法都在新 `xime-rime` 中存在。
 
 ## D-016 xime-p2p 升到协议 v2，与 libximecore 保持同一份实例
 

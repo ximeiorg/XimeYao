@@ -3,13 +3,18 @@ name = "winxime-speech"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Windows 端本地语音：模型注册表（沿用）+ 识别器占位（sherpa 已从共享层移除）"
+description = "Windows 端本地语音：模型注册表 + 基于 candle（xime-infer）的流式识别器"
 
 [features]
 default = []
-# 与旧的 `xime-speech/cuda` 对齐：只影响 `SpeechProvider` 是否暴露 `Cuda` 变体。
-# 真正的 CUDA 推理要等识别器移植完成（见 src/recognizer.rs 顶部说明）。
-cuda = []
+# 与旧的 `xime-speech/cuda` 对齐：开启后 `SpeechProvider::Cuda` 可用，并转发到
+# xime-infer 的 CUDA 后端（需要构建机有 CUDA 工具链）。
+cuda = ["xime-speech-service/cuda"]
 
 [dependencies]
 thiserror = "2"
+tracing = "0.1"
+# 与 macOS 同一套推理内核：模型装载、流式会话、设备选择都在这里。
+xime-speech-service.workspace = true
+# 重采样（8k/44.1k/48k → 16k）：模型的音频塔只吃 16k。
+xime-infer.workspace = true

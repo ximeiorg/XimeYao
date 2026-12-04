@@ -27,6 +27,10 @@ xime-rime = { git = "https://github.com/ximeiorg/libximecore.git", branch = "mai
 xime-setup-lib = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-setup-lib" }
 xime-plugin = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-plugin" }
 
+# 本地语音推理内核（candle）：与 macOS 同一套（见 winxime-speech）。
+xime-infer = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-infer" }
+xime-speech-service = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-speech-service" }
+
 # libximep2p — 局域网直连传输层（剪贴板同步用），rev 与 xime-setup 的 pair-page 一致。
 xime-p2p = { git = "https://github.com/ximeiorg/libximep2p.git", rev = "ca07a02c73edcb56fefb4aaf7eda45d6c720a24f" }
 
