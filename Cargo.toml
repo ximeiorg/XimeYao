@@ -17,19 +17,26 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/ximeiorg/XimeYao"
 
 [workspace.dependencies]
-# libximecore — git dep，跟随上游 main（不钉 rev；实际构建版本由 Cargo.lock 冻结，
-# 要跟新上游就 `cargo update -p xime-config` 等重新生成锁）。
-# 本地开发时由 .cargo/config.toml 的 [patch] 覆盖为本地克隆。
-librime = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "librime" }
-librime-sys2 = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "librime-sys2" }
-xime-config = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-config" }
-xime-rime = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-rime" }
-xime-setup-lib = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-setup-lib" }
-xime-plugin = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-plugin" }
+# libximecore — git dep，**钉 rev**。
+#
+# 之前跟的是 `branch = "main"`：上游任何一次结构变动（删 xime-speech、合并
+# xime-rime、删 xime-ipc）都会直接打进本仓的下一次构建，且无法复盘当时编的是
+# 哪一版。现在改为固定提交，升级走 `cargo update -p <crate> --precise <新 rev>`
+# 或统一改这里的 rev 值（与 ximed 的做法一致）。
+#
+# 当前固定的 rev 对应：xime-rime 合并 macOS 实现后、xime-ipc 删除、xime-speech
+# 早已移除、语音内核统一到 candle（xime-infer + xime-speech-service）。
+# 本地开发时仍可用 .cargo/config.toml 的 [patch] 覆盖成工作副本。
+librime = { git = "https://github.com/ximeiorg/libximecore.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "librime" }
+librime-sys2 = { git = "https://github.com/ximeiorg/libximecore.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "librime-sys2" }
+xime-config = { git = "https://github.com/ximeiorg/libximecore.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-config" }
+xime-rime = { git = "https://github.com/ximeiorg/libximecore.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-rime" }
+xime-setup-lib = { git = "https://github.com/ximeiorg/libximecore.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-setup-lib" }
+xime-plugin = { git = "https://github.com/ximeiorg/libximecore.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-plugin" }
 
 # 本地语音推理内核（candle）：与 macOS 同一套（见 winxime-speech）。
-xime-infer = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-infer" }
-xime-speech-service = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-speech-service" }
+xime-infer = { git = "https://github.com/ximeiorg/libximecore.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-infer" }
+xime-speech-service = { git = "https://github.com/ximeiorg/libximecore.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-speech-service" }
 
 # libximep2p — 局域网直连传输层（剪贴板同步用），rev 与 xime-setup 的 pair-page 一致。
 xime-p2p = { git = "https://github.com/ximeiorg/libximep2p.git", rev = "ca07a02c73edcb56fefb4aaf7eda45d6c720a24f" }
