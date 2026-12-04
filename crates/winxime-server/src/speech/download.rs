@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use xime_speech::{AsrModelProfile, AsrModelRegistry};
+use winxime_speech::{AsrModelProfile, AsrModelRegistry};
 
 use super::settings;
 use crate::hashing::Sha256Writer;
@@ -677,7 +677,7 @@ mod tests {
     /// 造一个带指定校验值的 profile（不动内置模型的真实摘要）。
     fn profile_with_checksum(sha256: &str, size_bytes: u64) -> AsrModelProfile {
         let mut profile = AsrModelRegistry::default_profile();
-        profile.checksum = Some(xime_speech::ModelChecksum {
+        profile.checksum = Some(winxime_speech::ModelChecksum {
             sha256: sha256.to_string(),
             size_bytes,
         });

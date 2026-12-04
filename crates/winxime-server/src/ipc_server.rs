@@ -2114,7 +2114,7 @@ mod tests {
         assert_eq!(status.state, "idle");
         assert_eq!(
             status.model_id,
-            xime_speech::AsrModelRegistry::default_profile().id,
+            winxime_speech::AsrModelRegistry::default_profile().id,
             "引擎未初始化时按默认模型回答（设置页要能显示名字）"
         );
         assert_eq!(

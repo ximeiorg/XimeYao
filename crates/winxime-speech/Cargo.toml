@@ -1,0 +1,15 @@
+[package]
+name = "winxime-speech"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Windows 端本地语音：模型注册表（沿用）+ 识别器占位（sherpa 已从共享层移除）"
+
+[features]
+default = []
+# 与旧的 `xime-speech/cuda` 对齐：只影响 `SpeechProvider` 是否暴露 `Cuda` 变体。
+# 真正的 CUDA 推理要等识别器移植完成（见 src/recognizer.rs 顶部说明）。
+cuda = []
+
+[dependencies]
+thiserror = "2"

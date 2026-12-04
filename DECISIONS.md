@@ -3,6 +3,16 @@
 > 2026-11-09 起启用 `D-nnn` 编号与固定字段（写法见 `WORKFLOW.md §6`）；新条目写在下方、按编号从新到旧。
 > 此前的日期标题条目保持原样、不溯改编号；引用旧条目用日期加标题。
 
+## D-017 适配 libximecore 的新结构：语音改本地占位、xime-rime 成为唯一引擎、xime-ipc 移除
+
+- 日期：2026-12-04
+- 状态：生效（仓内改动已提交；本机是 macOS，未做 Windows 构建验证）
+- 背景：libximecore 这段时间做了三处结构调整：① `xime-speech`（sherpa-onnx）在 `75d815d` 被删除，推理改走 candle；② `xime-rime` 与 XimeYi 里那份私有 `RimeEngine` 合并成一份实现（`a5eee25`），API 是两边的并集；③ `xime-ipc`（104 行契约草案）被删除（`d86ee27`），因为三端都没有使用者——本仓实际用的一直是自己仓里的 `winxime-ipc`。
+- 决策：① 新增本地 crate `crates/winxime-speech`：`registry.rs` 原样沿用旧 `xime-speech` 的模型注册表（纯数据，与推理后端无关），`recognizer.rs` 用**同形占位**——`open()` 恒返回 `SpeechError::Unavailable`，其余方法空实现。IPC 契约、设置页、下载流程照旧，只是点语音时会明确报「未接入」而不是假装工作。② 依赖从 `xime-speech` 换成 `winxime-speech`，`speech-cuda` feature 映射到 `winxime-speech/cuda`。③ 删除 `xime-ipc` 依赖（代码里从未使用，全是 `winxime_ipc`）。④ `xime-rime` 调用点无需改动：新实现保留了旧方法名，还补了 `full_deploy` 等 macOS 侧别名。
+- 理由：把「模型清单」和「推理后端」解耦后，语音功能的界面/下载/IPC 可以继续工作，缺失的只有识别本身；用一个明确错误比删掉整条链路更诚实，也给后续移植留了单一改动点（只换 `recognizer.rs`）。
+- 影响与代价：`Cargo.lock` 未在本机重生成（缺 Windows 工具链与 nightly），CI/Windows 开发者首次构建时会自动更新；语音在本版本不可用。
+- 验证方式：`cargo +stable metadata --no-deps` 解析通过（workspace 含 `winxime-speech`，`winxime-server` 的依赖列表里已无 `xime-speech` / `xime-ipc`）；`grep` 确认全仓无 `xime_speech::` 残留、`RimeEngine` 用到的方法都在新 `xime-rime` 中存在。
+
 ## D-016 xime-p2p 升到协议 v2，与 libximecore 保持同一份实例
 
 - 日期：2026-11-16

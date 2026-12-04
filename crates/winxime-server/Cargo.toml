@@ -13,14 +13,14 @@ path = "src/main.rs"
 default = []
 # CUDA 分包：让语音识别链接 CUDA 版 sherpa-onnx 运行库（构建需同时设
 # SHERPA_ONNX_LIB_DIR 指向 CUDA 预编译包 lib 目录，并用独立 target 目录；
-# 见 libximecore crates/xime-speech/Cargo.toml 的说明）。
-speech-cuda = ["xime-speech/cuda"]
+# 见 crates/winxime-speech 的说明）。
+speech-cuda = ["winxime-speech/cuda"]
 
 [dependencies]
 winxime-ipc = { path = "../winxime-ipc" }
 xime-rime.workspace = true
 xime-plugin.workspace = true
-xime-speech.workspace = true
+winxime-speech.workspace = true
 xime-config.workspace = true
 # 局域网直连（剪贴板同步）：与设置页「设备关联」共用 xime-p2p 的配对表与身份。
 xime-p2p.workspace = true

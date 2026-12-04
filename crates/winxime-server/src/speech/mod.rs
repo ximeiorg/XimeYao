@@ -22,9 +22,9 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use xime_speech::{AsrModelProfile, AsrModelRegistry, SpeechConfig, StreamingRecognizer};
+use winxime_speech::{AsrModelProfile, AsrModelRegistry, SpeechConfig, StreamingRecognizer};
 #[cfg(feature = "speech-cuda")]
-use xime_speech::SpeechProvider;
+use winxime_speech::SpeechProvider;
 
 /// 识别器工作线程数：int8 流式 zipformer 在 CPU 上 2 线程即可实时，
 /// 再多只会和前台应用抢核。
@@ -828,7 +828,7 @@ const MODEL_MISSING: &str = "语音模型未下载";
 /// 只说明**分包能力**：CUDA 分包在运行库缺失时会自动回退 CPU（日志里有 warn），
 /// 实际用的是哪个，看日志比看这里准——不在设置页假装成运行时事实。
 pub fn provider_label() -> String {
-    let version = xime_speech::sherpa_version();
+    let version = winxime_speech::sherpa_version();
     #[cfg(feature = "speech-cuda")]
     {
         format!("GPU 优先（CUDA 分包）· sherpa-onnx {version}；缺 CUDA 运行库时回退 CPU")

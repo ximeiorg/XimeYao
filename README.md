@@ -113,6 +113,7 @@ Program Files\Xime\
 | `crates/winxime-tsf/` | TSF 输入法 DLL |
 | `crates/winxime-tsf-register/` | TSF 注册/卸载工具 |
 | `crates/winxime-ipc/` | 命名管道 IPC 协议 |
+| `crates/winxime-speech/` | 本地语音：模型注册表（沿用）+ 识别器占位（后端待移植） |
 | `rime-wubi/` | 五笔方案文件（.schema.yaml, .dict.yaml 等） |
 
 外部依赖：

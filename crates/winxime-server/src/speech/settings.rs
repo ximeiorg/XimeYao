@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use xime_speech::{AsrModelProfile, AsrModelRegistry};
+use winxime_speech::{AsrModelProfile, AsrModelRegistry};
 
 /// 配置文件名（与 `clipboard_sync.toml` 同目录）。
 pub const SETTINGS_FILE: &str = "speech.toml";

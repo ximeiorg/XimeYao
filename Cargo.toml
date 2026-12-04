@@ -6,6 +6,7 @@ members = [
     "crates/winxime-server",
     "crates/winxime-setup",
     "crates/winxime-tsf-register",
+    "crates/winxime-speech",
 ]
 
 [workspace.package]
@@ -23,10 +24,8 @@ librime = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main"
 librime-sys2 = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "librime-sys2" }
 xime-config = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-config" }
 xime-rime = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-rime" }
-xime-ipc = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-ipc" }
 xime-setup-lib = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-setup-lib" }
 xime-plugin = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-plugin" }
-xime-speech = { git = "https://github.com/ximeiorg/libximecore.git", branch = "main", package = "xime-speech" }
 
 # libximep2p — 局域网直连传输层（剪贴板同步用），rev 与 xime-setup 的 pair-page 一致。
 xime-p2p = { git = "https://github.com/ximeiorg/libximep2p.git", rev = "ca07a02c73edcb56fefb4aaf7eda45d6c720a24f" }
@@ -35,6 +34,8 @@ xime-p2p = { git = "https://github.com/ximeiorg/libximep2p.git", rev = "ca07a02c
 winxime-tsf = { path = "crates/winxime-tsf" }
 winxime-ipc = { path = "crates/winxime-ipc" }
 winxime-tsf-register = { path = "crates/winxime-tsf-register" }
+# 本地语音：模型注册表沿用 + 识别器占位（sherpa 已从 libximecore 移除）
+winxime-speech = { path = "crates/winxime-speech" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
