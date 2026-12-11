@@ -23,7 +23,7 @@
 1. 目标：一句话 + 验收判据。
 2. 输入：允许读的文件/目录/`§` 章节。
 3. 可改范围：目录列表，目录带尾斜杠（如 `crates/winxime-server/src/`）。
-4. 禁止改：`libximecore/librime`、`rime-wubi`、用户数据目录、CI 密钥。
+4. 禁止改：`libimedesktop/librime`、`rime-wubi`、用户数据目录、CI 密钥。
 5. 验证命令：可直接复制执行，注明预期输出。
 6. 交付格式：改动清单 + 证据 + 未验证项。
 

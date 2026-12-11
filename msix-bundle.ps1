@@ -3,10 +3,11 @@ param(
     [switch]$Sign,
     [switch]$Register,
     [switch]$InstallUnsigned,
-    # 二进制来源目录。CUDA 包构建在独立目标目录（target-cuda，见 rebuild.ps1 -Gpu）：
+    # 二进制来源目录。CUDA 包构建在独立目标目录（CPU 目录的兄弟 `-cuda`，见 rebuild.ps1 -Gpu）：
     # 两种预编译包的 onnxruntime.dll 同名（CPU 16.97MB / CUDA 15.53MB），
     # 放同一目录会互相覆盖、链错运行库。
-    [string]$TargetDir = "target\release"
+    # 留空 = 由 cargo 报出来的 target_directory 推导（本机统一在 D:\cargo-target）。
+    [string]$TargetDir = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -16,6 +17,23 @@ $ErrorActionPreference = "Continue"
 # [System.IO.File] 等 .NET API 读进程级 cwd，必须用 SetCurrentDirectory 单独设置。
 Set-Location -LiteralPath $PSScriptRoot
 [System.IO.Directory]::SetCurrentDirectory($PSScriptRoot)
+
+# 目标目录一律问 cargo（本机全局 ~/.cargo/config.toml 把 target-dir 统一到了共享目录）。
+# 不写死 `target\`：统一之后那是个不存在的路径，问题会以"找不到 winxime-server.exe"的形式
+# 在打包最后一步才暴露。没有全局配置时（CI）cargo 返回仓库内 target\。
+$cargoManifest = Join-Path $PSScriptRoot 'Cargo.toml'
+# --frozen：只是读目标目录，不该顺手把 Cargo.lock 的 git source 改写成 path（带 [patch] 时会）。
+$cargoMeta = & cargo metadata --no-deps --frozen --format-version 1 --manifest-path $cargoManifest 2>$null
+if ($LASTEXITCODE -ne 0) {
+    # 锁文件与清单不同步时 --frozen 会拒绝；退回普通模式，宁可脏锁也要拿到正确路径。
+    $cargoMeta = & cargo metadata --no-deps --format-version 1 --manifest-path $cargoManifest 2>$null
+}
+$cargoTarget = $null
+if ($LASTEXITCODE -eq 0 -and $cargoMeta) {
+    try { $cargoTarget = (($cargoMeta -join "`n") | ConvertFrom-Json).target_directory } catch { }
+}
+if (-not $cargoTarget) { $cargoTarget = Join-Path $PSScriptRoot 'target' }
+if ($TargetDir -eq "") { $TargetDir = Join-Path $cargoTarget 'release' }
 
 # Auto-detect version from Cargo.toml
 if ($Version -eq "") {
@@ -32,9 +50,9 @@ $msixVersion = "{0}.{1}.{2}.0" -f $parts[0], $parts[1], $parts[2]
 
 Write-Host "Building XimeYao (曦码·曜) MSIX v$msixVersion..." -ForegroundColor Cyan
 
-$packageDir = "target\msix-pkg"
+$packageDir = Join-Path $cargoTarget 'msix-pkg'
 # 清理历史让位目录（无占用即删；仍被映射中的旧 DLL 占用则静默跳过，重启后可清）
-Get-ChildItem "target" -Directory -Filter "msix-pkg.old-*" -ErrorAction SilentlyContinue |
+Get-ChildItem $cargoTarget -Directory -Filter "msix-pkg.old-*" -ErrorAction SilentlyContinue |
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 if (Test-Path $packageDir) {
     try {
@@ -65,13 +83,14 @@ $rimeDll = "$TargetDir\rime.dll"
 if (Test-Path $rimeDll) {
     Copy-Item $rimeDll $packageDir
 } else {
-    Write-Warning "rime.dll not found at $TargetDir, copying from libximecore..."
+    Write-Warning "rime.dll not found at $TargetDir, copying from libimedesktop..."
     $json = (& cargo metadata --format-version 1 2>$null) | ConvertFrom-Json
     $pkg = $json.packages | Where-Object { $_.name -eq 'librime-sys2' }
     if (-not $pkg) { Write-Error "librime-sys2 not found"; exit 1 }
     $manifestPath = $pkg.manifest_path
-    $libximecoreRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $manifestPath))
-    $srcDll = Join-Path $libximecoreRoot "librime\dist\lib\rime.dll"
+    # <上游仓根>/crates/librime-sys2/Cargo.toml → 上溯三级即仓根（git 检出路径与本地 clone 同构）。
+    $upstreamRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $manifestPath))
+    $srcDll = Join-Path $upstreamRoot "librime\dist\lib\rime.dll"
     if (-not (Test-Path $srcDll)) { Write-Error "rime.dll not found at $srcDll"; exit 1 }
     Copy-Item $srcDll $rimeDll -Force
     Copy-Item $rimeDll $packageDir
@@ -206,7 +225,7 @@ if ($Register) {
         icacls $registerPath /setintegritylevel High | Out-Null
     }
 
-    # 注意：-Register 是松散文件注册，注册的包内容直接指向 target\msix-pkg，
+    # 注意：-Register 是松散文件注册，注册的包内容直接指向暂存目录（=$packageDir），
     # 不能删除该目录（相当于安装后的 WindowsApps 目录常驻磁盘）。
     Write-Host "Development registration complete! Package layout kept at $packageDir" -ForegroundColor Green
     return
@@ -214,8 +233,9 @@ if ($Register) {
 
 # Create MSIX
 Write-Host "Step 6: Creating MSIX package..." -ForegroundColor Yellow
-if (-not (Test-Path "target\wix")) { New-Item "target\wix" -ItemType Directory -Force | Out-Null }
-$msixPath = "target\wix\ximeyao-$Version-x86_64.msix"
+$wixDir = Join-Path $cargoTarget 'wix'
+if (-not (Test-Path $wixDir)) { New-Item $wixDir -ItemType Directory -Force | Out-Null }
+$msixPath = Join-Path $wixDir "ximeyao-$Version-x86_64.msix"
 & $makeAppx pack /d $packageDir /p $msixPath /l
 if ($LASTEXITCODE -ne 0) { Write-Error "MakeAppx failed"; exit 1 }
 

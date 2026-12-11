@@ -45,6 +45,10 @@ fn main() {
         tagline: "基于 Rime 引擎的五笔输入法",
         homepage: "https://github.com/ximeiorg/XimeYao",
         config_dir_name: "xime",
+        // 数据根目录名：Windows 端历来用 `%APPDATA%\Xime`（大写 X），与 macOS 的
+        // `~/Library/Application Support/<name>` 是同一个概念。写成 "xime" 会把
+        // 用户数据算到另一个目录去，所以这里必须与既有安装布局一致。
+        data_dir_name: "Xime",
         config_file_base: "xime",
         distribution_name: "Xime Yao",
         distribution_code_name: "Xime Yao",

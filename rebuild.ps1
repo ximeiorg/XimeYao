@@ -54,6 +54,22 @@ if (-not $isAdmin) {
 # cargo 与 msix-bundle.ps1 都按仓库根目录解析相对路径；提权重启后 cwd 是 System32，统一锚定。
 Set-Location -LiteralPath $PSScriptRoot
 
+# 目标目录不写死 `target\`：本机把 `[build] target-dir` 放在全局 ~/.cargo/config.toml，
+# 所有仓库共用同一个目录（相同依赖只编一份）。问 cargo 要它实际用的路径；没有全局配置时
+# （CI / 别人机器）返回仓库内 target\，与旧行为一致。
+$cargoManifest = Join-Path $PSScriptRoot 'Cargo.toml'
+# --frozen：只是读目标目录，不该顺手把 Cargo.lock 的 git source 改写成 path（带 [patch] 时会）。
+$cargoMeta = & cargo metadata --no-deps --frozen --format-version 1 --manifest-path $cargoManifest 2>$null
+if ($LASTEXITCODE -ne 0) {
+    # 锁文件与清单不同步时 --frozen 会拒绝；退回普通模式，宁可脏锁也要拿到正确路径。
+    $cargoMeta = & cargo metadata --no-deps --format-version 1 --manifest-path $cargoManifest 2>$null
+}
+$cargoTarget = $null
+if ($LASTEXITCODE -eq 0 -and $cargoMeta) {
+    try { $cargoTarget = (($cargoMeta -join "`n") | ConvertFrom-Json).target_directory } catch { }
+}
+if (-not $cargoTarget) { $cargoTarget = Join-Path $PSScriptRoot 'target' }
+
 # 文件沙箱探测：server 必须能写 %APPDATA%\Xime（日志/方案注册表/用户词典/剪贴板库）。
 # Agent/DSH 的终端常把命令限制在工作区内（workspace-write）：cargo 能写 target/，
 # 但 server 一启动就因「拒绝访问」在日志初始化阶段失败，表现为「Server did not start」。
@@ -86,13 +102,20 @@ if ((Test-Path (Join-Path $llvmBin "clang.exe")) -and -not (($env:PATH -split ';
 # librime 只从 `librime/plugins/<name>` 发现插件（上游 action-install-plugins-windows.bat
 # 的落点也是这里）。我们用目录联接指向仓库外的 clone，避免改动 librime 源码。
 # 缺了不会编译失败，但 rime.dll 里就没有 lua 组件——依赖 lua 的方案会缺功能，所以先提示。
-$luaPlugin = Join-Path $PSScriptRoot "..\libximecore\librime\plugins\lua"
+# 上游仓已由 libximecore 更名为 libimedesktop。两个名字都探一遍（旧 clone 没改名也能用），
+# 取第一个真的有 librime 子模块的兄弟目录。
+$coreRoot = @("..\libimedesktop", "..\libximecore") |
+    ForEach-Object { Join-Path $PSScriptRoot $_ } |
+    Where-Object { Test-Path (Join-Path $_ "librime\Cargo.toml") } |
+    Select-Object -First 1
+if (-not $coreRoot) { $coreRoot = Join-Path $PSScriptRoot "..\libimedesktop" }
+$luaPlugin = Join-Path $coreRoot "librime\plugins\lua"
 if (-not (Test-Path (Join-Path $luaPlugin "CMakeLists.txt"))) {
     Write-Host "WARNING: librime-lua 插件未就绪（$luaPlugin 不存在）" -ForegroundColor Yellow
     Write-Host "  rime.dll 将不含 lua 组件；依赖 lua 的方案（注释格式/农历/计算器等）会缺功能。" -ForegroundColor Yellow
 }
 
-$packageDir = "$PSScriptRoot\target\msix-pkg"
+$packageDir = Join-Path $cargoTarget 'msix-pkg'
 
 Write-Host "Step 0: Clearing old logs..." -ForegroundColor Yellow
 Remove-Item "$env:TEMP\winxime\*.log" -Force -ErrorAction SilentlyContinue
@@ -100,9 +123,9 @@ Remove-Item "$env:TEMP\winxime\*.log" -Force -ErrorAction SilentlyContinue
 Write-Host "Step 1: Stopping server and setup..." -ForegroundColor Yellow
 # 优雅退出：用上一次构建的 server /q（IPC shutdown）；都没有时跳过，稍后强制结束兜底。
 foreach ($exe in @(
-    "$packageDir\winxime-server.exe",
-    "$PSScriptRoot\target\release\winxime-server.exe",
-    "$PSScriptRoot\target\debug\winxime-server.exe"
+    (Join-Path $packageDir 'winxime-server.exe'),
+    (Join-Path $cargoTarget 'release\winxime-server.exe'),
+    (Join-Path $cargoTarget 'debug\winxime-server.exe')
 )) {
     if (Test-Path $exe) {
         Start-Process -FilePath $exe -ArgumentList "/q" -Wait -ErrorAction SilentlyContinue
@@ -119,7 +142,7 @@ if ($staleProcesses) {
 Start-Sleep -Seconds 2
 
 # CUDA 包：定位预编译库目录 → 独立目标目录 → 带 feature 构建。
-$stageDir = "target\release"
+$stageDir = Join-Path $cargoTarget 'release'
 if ($Gpu) {
     if ($SherpaLibDir -eq "") {
         # 与 .cargo\config.toml 的 SHERPA_ONNX_ARCHIVE_DIR 保持同一约定；
@@ -139,10 +162,10 @@ if ($Gpu) {
     }
     $SherpaLibDir = (Resolve-Path $SherpaLibDir).Path
     $env:SHERPA_ONNX_LIB_DIR = $SherpaLibDir
-    $env:CARGO_TARGET_DIR = "target-cuda"
-    $stageDir = "target-cuda\release"
+    $env:CARGO_TARGET_DIR = "$cargoTarget-cuda"
+    $stageDir = Join-Path $env:CARGO_TARGET_DIR 'release'
     Write-Host "  CUDA 库目录: $SherpaLibDir" -ForegroundColor Gray
-    Write-Host "  目标目录:    target-cuda（与 CPU 包隔离，onnxruntime.dll 同名）" -ForegroundColor Gray
+    Write-Host "  目标目录:    $($env:CARGO_TARGET_DIR)（与 CPU 包隔离，onnxruntime.dll 同名）" -ForegroundColor Gray
 }
 
 Write-Host "Step 2: Building release$(if ($Gpu) { ' (CUDA / speech-cuda)' })..." -ForegroundColor Yellow

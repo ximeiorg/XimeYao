@@ -24,6 +24,10 @@ fn main() {
         tagline: "基于 Rime 引擎的五笔输入法",
         homepage: "https://github.com/ximeiorg/XimeYao",
         config_dir_name: "xime",
+        // 数据根目录名：与本仓既有布局一致（`%APPDATA%\Xime`，Windows 大小写不敏感，
+        // 与 config_dir_name 落的是同一个目录）。上游新增字段后必须显式给出，
+        // 否则设置页与 server 会各自算出一份数据目录。
+        data_dir_name: "Xime",
         config_file_base: "xime",
         distribution_name: "Xime Yao",
         distribution_code_name: "Xime Yao",

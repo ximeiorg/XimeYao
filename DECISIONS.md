@@ -3,6 +3,46 @@
 > 2026-11-09 起启用 `D-nnn` 编号与固定字段（写法见 `WORKFLOW.md §6`）；新条目写在下方、按编号从新到旧。
 > 此前的日期标题条目保持原样、不溯改编号；引用旧条目用日期加标题。
 
+## D-021 适配上游新增的 `AppMetadata::data_dir_name`（填 `"Xime"`，不跟上游默认值）
+
+- 日期：2026-12-12
+- 状态：生效
+- 背景：依赖升到 `a4bf08a` 后，`xime-config::AppMetadata` 多了一个必填字段 `data_dir_name`（数据根目录名：macOS 是 `~/Library/Application Support/<name>`，Windows 是 `%APPDATA%\<name>`）。本仓两处构造——`crates/winxime-server/src/main.rs` 与 `crates/winxime-setup/src/main.rs`——都没有这个字段，`cargo build` 直接报 `E0063 missing field data_dir_name`。也就是说这个仓在钉那个 rev 之后**从没编译通过过**（提交信息只改了 rev 和锁文件）。
+- 决策：两处都填 `data_dir_name: "Xime"`（大写 X），**不用**上游的默认值 `"xime"`。
+- 理由：本仓的数据根历来是 `%APPDATA%\Xime`（日志、`rime/`、`speech.toml`、`models/` 全在它下面，代码与文档里到处这么写）；Windows 大小写不敏感，写 `"xime"` 在 Windows 上恰好也落到同一处，所以不会在 Windows 上出错——但一旦这段代码跑到 macOS/Linux（`xime-rime` 是跨端共用实现），`"xime"` 与 `"Xime"` 就是两个目录，用户数据会"凭空消失"。显式写死成本为零，所以不依赖大小写不敏感这个巧合。
+- 影响与代价：Windows 上无行为变化（同一目录）；数据目录从此由这一个字段统一算出来，设置页与 server 不会再各算一份。
+- 遗留：未实机确认设置页「关于」与用户数据路径（需重建后打开设置页看一眼）；`cargo build` / `clippy` / `test` 已通过（见验证记录）。
+
+## D-020 所有仓库共用一个 cargo target 目录（本机 `D:\cargo-target`）
+
+- 日期：2026-12-12
+- 状态：生效
+- 背景：本机同时有 XimeYao / libimedesktop / libximecore / ximed / spot / xime-wayland 等 Rust 仓库，每个仓库各有一个 `target\`，合计约 108 GB，其中 windows / iced / candle / tokio / wgpu 这些依赖在每个仓库里各存一套完全相同（同名同版同 feature 的 rlib 互相是同一份字节）。
+- 决策：在**全局** `~/.cargo/config.toml` 写 `[build] target-dir = "D:\\cargo-target"`（机器本地配置，不入库、不影响 CI 与他人），所有仓库的 cargo 共用这一个目录；CUDA 分包继续与 CPU 分包物理隔离，用的是它的兄弟目录 `D:\cargo-target-cuda`（`CARGO_TARGET_DIR` 优先级高于 config，脚本里显式指定）。
+- 理由：共享目录是 cargo 原生支持的做法，相同包装配键相同，只会编译一份、存一份；而"每个仓库一个 target + 删掉重建"永远省不掉这份重复。放在 D: 是因为源码在 C:，D: 余量更大（448 GB 可用）。
+- 影响与代价：**脚本不能再写死 `target\`**。`rebuild.ps1` / `msi-build.ps1` / `msix-bundle.ps1` / `full-uninstall.ps1` / `install-msi.ps1` 里的发布产物路径（`release` / `wix` / `msix-pkg`）改为向 `cargo metadata --no-deps --frozen` 要 `target_directory`；没有全局配置时（CI、别人的机器）它返回仓库内 `target\`，行为与以前一致，所以 CI 的 `ci.yml` 不用改。**`--frozen` 不能省**：带 `[patch]` 时普通 `cargo metadata` 会把 `Cargo.lock` 的 9 行 git `source` 改写成 path（实测 `0 insertions / 9 deletions`），脚本每次运行都会脏锁。首次切换后各仓库要全量重编一次（旧的 `target\` 不再被使用，可删）。
+- 遗留：旧的分散 target 目录（`libximecore\target` 31.1 GB、`XimeYao\target` 46.8 GB、`ximed\target` 18.8 GB、`spot\target` 5.9 GB、`xime-wayland\target` 2.9 GB、`ochwpro\target` 1.2 GB、`i18nify\target` 0.5 GB、`ximecgen\target` 0.6 GB，另有两个 `target-cuda*` 共 2.6 GB）还在原处，删不删由用户定；本机 `librime` 构建缺 Boost 1.89（`install-boost.bat` 未拉下来），这是与本次改动无关的既有环境缺口，切到共享目录后第一次编译会卡在这里。
+
+## D-019 TSF 只把 librime 认识的键交给 rime（远端的 Win 键打出「【」）
+
+- 日期：2026-12-12
+- 状态：生效（代码 + 单测；本会话无法编译验证，见「遗留」）
+- 背景：远程 #42（0.5.1，nianshuiRolly）：中文态单独按左 Win 键会在编辑框里多出「【」，右 Win 出「、」，菜单键出「】」，Sleep 键出「——」。根因链：`process_key_event` 只过滤 `VK_SHIFT` / `VK_CONTROL` / `VK_MENU` → `vk_to_xk_with_shift` 把 `0x5B`–`0x5F` 原样交给 `librime::vk_to_xk` → 该函数对未登记 VK 走 `_ => vk as i32` 原值回退 → 91/92/93/95 在 X11 里正是 `[` `\` `]` `_` 的 keysym → 被方案 punctuator 转成中文标点。出厂 wubi86 的 `[` 是列表型，症状表现为"凭空弹出候选栏"。
+- 决策：不加"再补几个键号"的黑名单，而是在 `process_key_event` 增加一道**能力判据** `should_send_to_rime(vk)`：`librime::vk_to_xk(vk)` 返回值若与 `vk` 相同，即认定"librime 不认识这个键"，交还宿主；身份映射里只放行真正合法的两处——空格（`XK_SPACE = 0x20 = VK_SPACE`）与主键盘数字 0–9（`XK_0 = 0x30 = VK_0`）；内部上屏协议键 `VK_F24`(0x87) 显式放行，否则 paste 提交链断掉。
+- 理由：黑名单只能治报告里出现的那四个键。同一根因还影响 `VK_SNAPSHOT`(0x2C→`,`)、`VK_INSERT`(0x2D→`-`)、`VK_HELP`(0x2F→`/`)、`VK_SEPARATOR`(0x6C→`l`)，以及 **0xA0 以上全部**（Latin-1 keysym 区 `0xA0–0xFF` 同样是可打印字符，`VK_BROWSER_*` / `VK_MEDIA_*` / `VK_LSHIFT` 这些都落在里面）。能力判据一次覆盖整类，且不依赖"人肉枚举 VK"这种必然漏的维护方式——新增键只要 librime 没映射就自动放行给宿主。
+- 影响与代价：所有 **librime 未登记** 的 VK 从"送进 rime 当假字符"变成"交还宿主"。宿主侧行为是恢复系统默认（截屏、Insert 改写、浏览器键），比现在被输入法吞掉更正确。对已映射的字母/数字/标点/编辑键/小键盘零影响（单测钉住）。
+- 遗留：本会话的进程沙箱禁止 cargo 构建脚本在 workspace 外写文件，`librime-sys2` 的 build.rs 跑不起来，因此**本轮只用 `rustc -Zunpretty=ast-tree` 做了语法校验 + 独立复刻映射表的逻辑核对，没跑 `cargo build` / `cargo test`**；已在 Windows 侧留待用户执行。另：Win 组合键（Win+D 之类）里 Win 本身被挡后，字母键仍会带 `mods=0` 进 rime——是否整体放行"Win 按下期间的按键"另议，不在本次范围。
+
+## D-018 上游仓更名 libximecore → libimedesktop：依赖地址、锁文件与本地 patch 同步切换
+
+- 日期：2026-12-12
+- 状态：生效
+- 背景：上游仓由 `ximeiorg/libximecore` 更名为 `ximeiorg/libimedesktop`（同一份历史，旧 rev `a4bf08a` 在新仓仍可取到）。本仓 8 个 workspace git 依赖仍指向旧地址；本地 `.cargo/config.toml` 的 `[patch]` 也指向旧克隆（停在 `37b24bd`，里面还没有 `xime-infer` / `xime-speech-service`，也认不出钉住的 `a4bf08a`）。
+- 决策：① `Cargo.toml` 8 个依赖 URL 换成新仓，**rev 不动**（仍是 `a4bf08a`）——只换门牌不换代码版本，出问题时能干净区分「改名引起」与「上游改动引起」；② `Cargo.lock` 只允许改 `source` 行：用 `cargo update -p <8 个包>` 重指，再把 `cargo update` 顺手降级的 `os_pipe` / `winapi-util` 的 `windows-sys` 边手工回退，最终 diff 恰好 9 行 source；③ `.cargo/config.toml` 的 patch key 同步改成新 URL，路径指向新克隆并检出到 `a4bf08a`，删掉已不存在的 `xime-ipc` / `xime-speech` 条目、补上 `xime-infer` / `xime-speech-service`；④ `rebuild.ps1` / `msi-build.ps1` 的 lua 插件目录探测改为「先找 `..\libimedesktop`、再退 `..\libximecore`」，未改目录名的旧 clone 仍可用；`msix-bundle.ps1` 只改变量名与提示文案（路径本来就由 `cargo metadata` 的 `manifest_path` 上溯推导，与仓名无关）。
+- 理由：`[patch]` 的 key 必须与 `Cargo.toml` 里的 git URL **逐字一致**，否则 cargo 判定「patch 未使用」并静默回落到远端——不报错、不警告，本地与 CI 编的是两份不同代码。这是本次唯一有真实风险的坑，所以 patch 与 URL 必须同一次改完。rev 不跟着升，是为了让这次改动可二分。
+- 影响与代价：无功能改动；`Cargo.lock` 9 行 source 变更；旧克隆目录 `C:\Users\kingz\Documents\GitHub\libximecore` 原样保留（不删、不动），新克隆在 `C:\Users\kingz\Documents\GitHub\libimedesktop`。历史文档里的 `libximecore` 属于当时事实，不溯改。
+- 遗留：Windows 侧 build/clippy/test 结论待本轮跑完补记；`msi-build.ps1` 里 `$librimeRoot` 从未定义（`Join-Path` 收 `$null` → 只会打一条 `rime.dll not found` 警告），是与本次改名无关的历史缺陷，未擅自改；上游 `main` 已到 `698b9a5`（`xime-rime` 新增 `libxime` 后端与 `key` 模块），升 rev 是另一件事。
+
 ## D-017 适配 libximecore 的新结构：语音改本地占位、xime-rime 成为唯一引擎、xime-ipc 移除
 
 - 日期：2026-12-04
@@ -14,6 +54,7 @@
 - 待办：`registry.rs` 里的 encoder/decoder/joiner/tokens 是 sherpa 的目录布局，candle 模型是 `config.json + model.safetensors + tokenizer`；下载/校验流程要改成 `xime-speech-service::Registry`（按目录扫描）。
 - 影响与代价：`Cargo.lock` 未在本机重生成（缺 Windows 工具链与 nightly；且 XimeYao 锁文件里的 sha2 与 libximecore main 的 0.11.3 冲突，需要 `cargo update -p sha2` 才能构建），CI/Windows 开发者首次构建时会更新。
 - 验证方式：`winxime-speech` 单独检出到临时目录、以 path 依赖指向本地 libximecore，`cargo +stable check` 与 `cargo +stable test` 通过（10 项）；`cargo +stable metadata --no-deps` 解析通过（workspace 含 `winxime-speech`，`winxime-server` 依赖里已无 `xime-speech` / `xime-ipc`）；`grep` 确认无 `xime_speech::` 残留、`RimeEngine` 用到的方法都在新 `xime-rime` 中存在。
+- 遗留：`registry.rs` 仍是 sherpa 的四件套布局（encoder/decoder/joiner/tokens），candle 模型是 `config.json + model.safetensors + tokenizer`，下载与校验流程待改到 `xime-speech-service::Registry`；本次未做 Windows 构建验证（本机当时是 macOS）。
 
 ## D-016 xime-p2p 升到协议 v2，与 libximecore 保持同一份实例
 

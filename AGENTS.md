@@ -23,7 +23,7 @@
 - 改完跑 `cargo build --quiet`；收尾跑 `cargo clippy --workspace --all-targets`（0 warning）与 `cargo test --workspace`。
 - 代码禁 `unwrap()` / `expect()`；错误必须显式处理。
 - 禁止自己运行程序、禁止自己安装；实机验证交给用户，我只给步骤与预期。
-- `libximecore/librime` 只读；唯一例外是构建输入（插件目录联接、build/dist 产物）。
+- `libimedesktop/librime` 只读；唯一例外是构建输入（插件目录联接、build/dist 产物）。
 - 未经用户明确指示，不 commit / push。
 - 文档改动跑 `node scripts/doccheck.mjs` 与 `node scripts/refcheck.mjs`，双绿才提交。
 
@@ -43,12 +43,12 @@
 ## §6 常用命令
 
 - 开发构建：`.\rebuild.ps1`（管理员；构建 + 按安装布局暂存 + MSIX 开发注册 + 启动 server）
-- 打包 MSI：`.\msi-build.ps1` → `target\wix\ximeyao-{version}-x86_64.msi`
-- 安装测试：`msiexec /i target\wix\ximeyao-{version}-x86_64.msi`
+- 打包 MSI：`.\msi-build.ps1` → `<cargo target>\wix\ximeyao-{version}-x86_64.msi`（脚本打印绝对路径）
+- 安装测试：`msiexec /i <上面打印的 msi 路径>`（默认在仓库内 `target\wix\`）
 - 完全卸载：`.\full-uninstall.ps1`
 - 版本号：`Cargo.toml` 的 `workspace.package.version`，打包脚本自动读取
 
 ## §7 临时产物
 
-- 一次性脚本、日志、截图放 `target/tmp/`，用完清理；仓库根目录不留临时文件。
+- 一次性脚本、日志、截图放 **cargo 目标目录**下的 `tmp/`（默认 `target/tmp/`；设了全局 `build.target-dir` 时随该目录），用完清理；仓库根目录不留临时文件。
 - 机检与打包产生的中间文件不得加入版本库。
