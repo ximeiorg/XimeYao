@@ -1,11 +1,25 @@
-﻿# Full uninstall script for 曦码·曜 (Xime Yao) (including user data)
+# Full uninstall script for 曦码·曜 (Xime Yao) (including user data)
 # This script removes everything: TSF DLL, registry, install dir, and user data
 
 Write-Host "=== 曦码·曜 (Xime Yao) Full Uninstall ===" -ForegroundColor Cyan
 
-$registerExe = "$PSScriptRoot\target\release\winxime-tsf-register.exe"
+# 构建产物目录问 cargo（本机全局 target-dir 统一到了共享目录，不写死仓库内 target\）。
+$cargoManifest = Join-Path $PSScriptRoot 'Cargo.toml'
+# --frozen：只是读目标目录，不该顺手把 Cargo.lock 的 git source 改写成 path（带 [patch] 时会）。
+$cargoMeta = & cargo metadata --no-deps --frozen --format-version 1 --manifest-path $cargoManifest 2>$null
+if ($LASTEXITCODE -ne 0) {
+    # 锁文件与清单不同步时 --frozen 会拒绝；退回普通模式，宁可脏锁也要拿到正确路径。
+    $cargoMeta = & cargo metadata --no-deps --format-version 1 --manifest-path $cargoManifest 2>$null
+}
+$cargoTarget = $null
+if ($LASTEXITCODE -eq 0 -and $cargoMeta) {
+    try { $cargoTarget = (($cargoMeta -join "`n") | ConvertFrom-Json).target_directory } catch { }
+}
+if (-not $cargoTarget) { $cargoTarget = Join-Path $PSScriptRoot 'target' }
+
+$registerExe = Join-Path $cargoTarget 'release\winxime-tsf-register.exe'
 if (-not (Test-Path $registerExe)) {
-    $registerExe = "$PSScriptRoot\target\debug\winxime-tsf-register.exe"
+    $registerExe = Join-Path $cargoTarget 'debug\winxime-tsf-register.exe'
 }
 
 if (-not (Test-Path $registerExe)) {

@@ -3559,7 +3559,7 @@ dependencies = [
 [[package]]
 name = "librime"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libximecore.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
+source = "git+https://github.com/ximeiorg/libimedesktop.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
 dependencies = [
  "librime-sys2",
  "once_cell",
@@ -3570,7 +3570,7 @@ dependencies = [
 [[package]]
 name = "librime-sys2"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libximecore.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
+source = "git+https://github.com/ximeiorg/libimedesktop.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
 dependencies = [
  "pkg-config",
  "windows 0.62.2",
@@ -8378,7 +8378,7 @@ checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
 [[package]]
 name = "xime-config"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libximecore.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
+source = "git+https://github.com/ximeiorg/libimedesktop.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
 dependencies = [
  "filetime",
  "hex",
@@ -8401,7 +8401,7 @@ dependencies = [
 [[package]]
 name = "xime-infer"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libximecore.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
+source = "git+https://github.com/ximeiorg/libimedesktop.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -8417,7 +8417,7 @@ dependencies = [
 [[package]]
 name = "xime-lexicon"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libximecore.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
+source = "git+https://github.com/ximeiorg/libimedesktop.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
 dependencies = [
  "encoding_rs",
  "zstd 0.14.5",
@@ -8478,7 +8478,7 @@ dependencies = [
 [[package]]
 name = "xime-plugin"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libximecore.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
+source = "git+https://github.com/ximeiorg/libimedesktop.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
@@ -8504,7 +8504,7 @@ dependencies = [
 [[package]]
 name = "xime-rime"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libximecore.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
+source = "git+https://github.com/ximeiorg/libimedesktop.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
 dependencies = [
  "librime",
  "librime-sys2",
@@ -8514,7 +8514,7 @@ dependencies = [
 [[package]]
 name = "xime-setup-lib"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libximecore.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
+source = "git+https://github.com/ximeiorg/libimedesktop.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
 dependencies = [
  "anyhow",
  "arboard",
@@ -8547,7 +8547,7 @@ dependencies = [
 [[package]]
 name = "xime-speech-service"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libximecore.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
+source = "git+https://github.com/ximeiorg/libimedesktop.git?rev=a4bf08a55365a29d63d7c051372c36f23b3c0133#a4bf08a55365a29d63d7c051372c36f23b3c0133"
 dependencies = [
  "candle-core",
  "cpal",

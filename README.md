@@ -28,6 +28,10 @@ powershell -ExecutionPolicy Bypass -File .\rebuild.ps1
 msiexec /i target\wix\ximeyao-{version}-x86_64.msi
 ```
 
+> 打包产物的位置跟着 cargo 的 target 目录走：默认是仓库内 `target\`；若在
+> `~/.cargo/config.toml` 里设了全局 `build.target-dir`（多个仓库共用一个目录以省磁盘），
+> 产物就在那个目录的 `wix\` 下。`msi-build.ps1` / `msix-bundle.ps1` 收尾会打印绝对路径。
+
 ### MSIX 安装
 
 ```powershell
@@ -82,7 +86,7 @@ CUDA bin 目录）。GPU 包的安装完成页会带一行运行库要求说明�
   ```powershell
   git clone --depth 1 https://github.com/hchunhui/librime-lua.git D:\project\third_party\librime-lua
   git clone --depth 1 -b thirdparty https://github.com/hchunhui/librime-lua.git D:\project\third_party\librime-lua\thirdparty
-  cmd /c mklink /J "D:\project\libximecore\librime\plugins\lua" "D:\project\third_party\librime-lua"
+  cmd /c mklink /J "D:\project\libimedesktop\librime\plugins\lua" "D:\project\third_party\librime-lua"
   ```
   回退：删掉这个目录联接后重新构建即可。
 - WiX Toolset v3.14（用于 MSI 打包）
@@ -119,7 +123,7 @@ Program Files\Xime\
 外部依赖：
 | 仓库 | 用途 |
 |------|------|
-| `libximecore/` | RIME 引擎绑定 + 配置管理 + 共享库（**各客户端共用**，改动需顾及 Android/Linux/macOS） |
+| `libimedesktop/` | RIME 引擎绑定 + 配置管理 + 共享库（**各客户端共用**，改动需顾及 Android/Linux/macOS；原名 `libximecore`，仓库已更名、提交历史连续） |
 | `librime/` | RIME 引擎 C 库（子模块，源码只读；插件目录用联接挂载，见「前置要求」） |
 
 ## 用户配置（`xime.custom.yaml`）
@@ -142,7 +146,7 @@ Program Files\Xime\
 
 ```powershell
 .\msi-build.ps1
-# 输出: target\wix\ximeyao-{version}-x86_64.msi
+# 输出: <cargo target>\wix\ximeyao-{version}-x86_64.msi（默认仓库内 target\，脚本会打印绝对路径）
 ```
 
 ### MSIX
@@ -160,7 +164,7 @@ Program Files\Xime\
 # 签名包（自签名证书自动安装到受信任根）
 .\msix-bundle.ps1 -Sign
 
-# 输出: target\wix\ximeyao-{version}-x86_64.msix
+# 输出: <cargo target>\wix\ximeyao-{version}-x86_64.msix（同上，脚本会打印绝对路径）
 ```
 
 ## 许可证

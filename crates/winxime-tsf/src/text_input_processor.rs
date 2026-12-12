@@ -1076,6 +1076,17 @@ impl XimeTextService_Impl {
             return false;
         }
 
+        // librime 没有映射的键会被原值回退成同值 keysym，落在可打印区就被方案当成
+        // 字符（单独按 Win 键打出「【」，见 `should_send_to_rime` 的注释）。这类键
+        // 一律交还宿主，而不是让 rime 收下一个它并不认识的假字符。
+        if !should_send_to_rime(code) {
+            trace!(
+                "  -> VK {:#04x} 在 librime 无映射，交还宿主（原值回退会变成字符）",
+                code
+            );
+            return false;
+        }
+
         // 英文态不询问 rime（对齐 weasel 的 keyboard-open 检查；服务端也会短路）
         if self
             .ascii_mode
@@ -1478,6 +1489,35 @@ fn vk_to_xk_shifted(vk: u16) -> Option<i32> {
 /// F1–F23 直接交还宿主；F24（0x87）是内部上屏触发键，必须留给 paste 协议。
 fn is_function_passthrough(vk: u16) -> bool {
     (0x70..=0x86).contains(&vk)
+}
+
+/// 这个键该不该交给 rime。
+///
+/// `librime::vk_to_xk` 对**未登记**的 VK 走 `_ => vk as i32`（原值回退）。回退值一旦
+/// 落在可打印 keysym 区，方案就会把它当字符处理——典型症状是单独按 Win 键打出「【」：
+///
+/// - `VK_LWIN`(0x5B) → keysym `[` → 「【」
+/// - `VK_RWIN`(0x5C) → keysym `\` → 「、」
+/// - `VK_APPS`(0x5D) → keysym `]` → 「】」
+/// - `VK_SLEEP`(0x5F) → keysym `_` → 「——」
+///
+/// 同类的还有 `VK_SNAPSHOT`(0x2C→`,`)、`VK_INSERT`(0x2D→`-`)、`VK_HELP`(0x2F→`/`)、
+/// `VK_SEPARATOR`(0x6C→`l`)，以及 0xA0 以上（Latin-1 keysym 区同样是字符）。
+///
+/// 所以判据不能是"再补几个键号"，而是：**只送 librime 真认识的键**。它不认识的一律
+/// 交还宿主——截屏、插入改写、系统快捷键本来就该由宿主/系统处理。
+fn should_send_to_rime(vk: u16) -> bool {
+    // 内部上屏协议键（VK_F24）：必须进 rime 触发提交，不能当普通未映射键放行。
+    if vk == 0x87 {
+        return true;
+    }
+    let xk = librime::vk_to_xk(vk);
+    if xk != vk as i32 {
+        return true;
+    }
+    // 回退值是"自己"的键里，合法身份映射只有两处：
+    // 空格（XK_SPACE = 0x20 = VK_SPACE）与主键盘数字 0–9（XK_0 = 0x30 = VK_0）。
+    matches!(vk, 0x20 | 0x30..=0x39)
 }
 
 fn vk_to_xk_with_shift(vk: u16, shift: bool) -> i32 {    // F24 是内部「上屏触发键」的协议键（VK_F24=0x87）。它必须保持 0x87，
@@ -2128,6 +2168,71 @@ mod tests {
         assert!(is_function_passthrough(0x71)); // F2
         assert!(is_function_passthrough(0x86)); // F23
         assert!(!is_function_passthrough(0x87)); // F24 = paste trigger
+    }
+
+    /// 远程 #42（0.5.1）：单独按 Win 键会打出「【」。
+    ///
+    /// 根因是 librime 对未登记 VK 原值回退，0x5B 恰好是 X11 的 `[` keysym。
+    /// 这里断言这些键**不送 rime**，并确认回退值确实落在可打印区
+    /// （免得哪天上游给 vk_to_xk 补了映射，这条测试变成空转还不自知）。
+    #[test]
+    fn unmapped_vk_keys_are_not_sent_to_rime() {
+        let colliding = [
+            0x5Bu16, // VK_LWIN  → '['
+            0x5C,    // VK_RWIN  → '\'
+            0x5D,    // VK_APPS  → ']'
+            0x5F,    // VK_SLEEP → '_'
+            0x2C,    // VK_SNAPSHOT → ','
+            0x2D,    // VK_INSERT   → '-'
+            0x2F,    // VK_HELP     → '/'
+            0x6C,    // VK_SEPARATOR → 'l'
+        ];
+        for vk in colliding {
+            let xk = librime::vk_to_xk(vk);
+            assert_eq!(xk, vk as i32, "VK {vk:#04x} 应仍是无映射回退");
+            assert!(
+                (0x20..=0x7E).contains(&xk),
+                "VK {vk:#04x} 回退到 {xk:#04x} 已不在可打印区，此用例可以精简"
+            );
+            assert!(!should_send_to_rime(vk), "VK {vk:#04x} 不该送进 rime");
+        }
+    }
+
+    /// 真正要交给 rime 的键不能误伤：字母、数字、空格、编辑键、标点、小键盘。
+    #[test]
+    fn typing_and_composition_keys_still_reach_rime() {
+        for vk in [
+            0x41u16, 0x5A, // A / Z
+            0x30, 0x39, // 0 / 9
+            0x20, // 空格（身份映射，合法）
+            0x08, 0x0D, 0x1B, // 退格 / 回车 / Esc
+            0x25, 0x26, 0x27, 0x28, // 方向键
+            0x21, 0x22, 0x23, 0x24, // PgUp / PgDn / End / Home
+            0x2E, // Delete
+            0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, // ; = , - . /
+            0xDB, 0xDC, 0xDD, 0xDE, 0xC0, // [ \ ] ' `
+            0x60, 0x69, // 小键盘 0 / 9
+            0x6B, 0x6D, 0x6E, 0x6F, // + - . /
+            0x87, // F24 = 内部上屏协议键
+        ] {
+            assert!(should_send_to_rime(vk), "VK {vk:#04x} 应送进 rime");
+        }
+    }
+
+    /// 不变量：送进 rime 的键，librime 必须真能解释（真实映射 / 合法身份映射 /
+    /// 内部协议键）。这条挡住"以后有人往白名单里加一个未映射的键"。
+    #[test]
+    fn rime_only_receives_keys_it_can_interpret() {
+        for vk in 0u16..=0xFF {
+            if !should_send_to_rime(vk) {
+                continue;
+            }
+            let xk = librime::vk_to_xk(vk);
+            assert!(
+                xk != vk as i32 || matches!(vk, 0x20 | 0x30..=0x39) || vk == 0x87,
+                "VK {vk:#04x} 被送进 rime，但 librime 对它只会原值回退"
+            );
+        }
     }
 
     /// 计算器退出后宿主残留 composition 的对账规则。

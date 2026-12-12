@@ -32,15 +32,38 @@ if ((Test-Path (Join-Path $llvmBin "clang.exe")) -and -not (($env:PATH -split ';
 }
 
 # 同理：librime-lua 插件不在位时，打出来的 MSI 里 rime.dll 就没有 lua 组件。
-$luaPlugin = Join-Path $PSScriptRoot "..\libximecore\librime\plugins\lua"
+# 上游仓已由 libximecore 更名为 libimedesktop，两个名字都探（旧 clone 兼容）。
+$coreRoot = @("..\libimedesktop", "..\libximecore") |
+    ForEach-Object { Join-Path $PSScriptRoot $_ } |
+    Where-Object { Test-Path (Join-Path $_ "librime\Cargo.toml") } |
+    Select-Object -First 1
+if (-not $coreRoot) { $coreRoot = Join-Path $PSScriptRoot "..\libimedesktop" }
+$luaPlugin = Join-Path $coreRoot "librime\plugins\lua"
 if (-not (Test-Path (Join-Path $luaPlugin "CMakeLists.txt"))) {
     Write-Host "WARNING: librime-lua 插件未就绪（$luaPlugin 不存在）" -ForegroundColor Yellow
     Write-Host "  rime.dll 将不含 lua 组件；依赖 lua 的方案会缺功能。" -ForegroundColor Yellow
 }
 
 # CUDA 包：定位 sherpa-onnx 的 CUDA 版运行库目录（build.rs 会从这里取 DLL），
-# 并把 cargo 目标目录切到 target-cuda（与 CPU 包产物隔离，不能混）。
-$TargetDir = "target\release"
+# 并把 cargo 目标目录切到 CUDA 专用目录（与 CPU 包产物隔离，不能混）。
+#
+# 目标根目录不写死：本机把 `[build] target-dir` 放在全局 ~/.cargo/config.toml（所有仓库
+# 共用一个目录），脚本问 cargo 要实际路径；没有全局配置时（CI）自然是仓库内 target\。
+$cargoManifest = Join-Path $PSScriptRoot 'Cargo.toml'
+# --frozen：只是读目标目录，不该顺手把 Cargo.lock 的 git source 改写成 path（带 [patch] 时会）。
+$cargoMeta = & cargo metadata --no-deps --frozen --format-version 1 --manifest-path $cargoManifest 2>$null
+if ($LASTEXITCODE -ne 0) {
+    # 锁文件与清单不同步时 --frozen 会拒绝；退回普通模式，宁可脏锁也要拿到正确路径。
+    $cargoMeta = & cargo metadata --no-deps --format-version 1 --manifest-path $cargoManifest 2>$null
+}
+$cargoTarget = $null
+if ($LASTEXITCODE -eq 0 -and $cargoMeta) {
+    try { $cargoTarget = (($cargoMeta -join "`n") | ConvertFrom-Json).target_directory } catch { }
+}
+if (-not $cargoTarget) { $cargoTarget = Join-Path $PSScriptRoot 'target' }
+$wixDir = Join-Path $cargoTarget 'wix'
+
+$TargetDir = Join-Path $cargoTarget 'release'
 $WithCudaDlls = 0
 if ($Gpu) {
     $WithCudaDlls = 1
@@ -58,8 +81,8 @@ if ($Gpu) {
         exit 1
     }
     $env:SHERPA_ONNX_LIB_DIR = $SherpaLibDir
-    $env:CARGO_TARGET_DIR = "target-cuda"
-    $TargetDir = "target-cuda\release"
+    $env:CARGO_TARGET_DIR = "$cargoTarget-cuda"
+    $TargetDir = Join-Path $env:CARGO_TARGET_DIR 'release'
     Write-Host "CUDA 包：运行库 $SherpaLibDir" -ForegroundColor Cyan
 }
 
@@ -157,8 +180,8 @@ if ($LASTEXITCODE -ne 0) {
 
 # 5. Compile with candle
 Write-Host "Step 5: Compiling WiX sources..." -ForegroundColor Yellow
-if (-not (Test-Path "target\wix")) {
-    New-Item "target\wix" -ItemType Directory -Force | Out-Null
+if (-not (Test-Path $wixDir)) {
+    New-Item $wixDir -ItemType Directory -Force | Out-Null
 }
 
 candle -arch x64 "crates\winxime-server\wix\main.wxs" "crates\winxime-server\wix\userdata.wxs" "crates\winxime-server\wix\resources.wxs" `
@@ -168,7 +191,7 @@ candle -arch x64 "crates\winxime-server\wix\main.wxs" "crates\winxime-server\wix
     "-dResourcesDir=$TargetDir\resources" `
     "-dWithCudaDlls=$WithCudaDlls" `
     "-dVersion=$Version" `
-    -out "target\wix\"
+    -out "$wixDir\"
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Candle failed!" -ForegroundColor Red
@@ -177,11 +200,11 @@ if ($LASTEXITCODE -ne 0) {
 
 # 6. Link with light
 Write-Host "Step 6: Linking MSI..." -ForegroundColor Yellow
-light "target\wix\main.wixobj" "target\wix\userdata.wixobj" "target\wix\resources.wixobj" `
+light "$wixDir\main.wixobj" "$wixDir\userdata.wixobj" "$wixDir\resources.wixobj" `
     -ext WixUIExtension -ext WixUtilExtension `
     -cultures:zh-CN `
     -loc "crates\winxime-server\wix\zh-cn.wxl" `
-    -out "target\wix\$MsiName.msi"
+    -out "$wixDir\$MsiName.msi"
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Light failed!" -ForegroundColor Red
@@ -189,7 +212,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 7. Check result
-$msiPath = "target\wix\$MsiName.msi"
+$msiPath = "$wixDir\$MsiName.msi"
 if (Test-Path $msiPath) {
     $msi = Get-Item $msiPath
     Write-Host ""
