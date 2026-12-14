@@ -115,7 +115,29 @@ fn register_profile() -> Result<()> {
     Ok(())
 }
 
+/// 安装版的 TSF DLL 是否已经放在 System32（由 `winxime-tsf-register -copy-and-register` 放进去）。
+///
+/// 只要它在，就认为注册表已由安装程序写好，服务器启动时**不再碰注册**。原因：
+/// `register_dll()` 会让 DLL 把「自己所在目录」写进 `InprocServer32`，而服务器通常是从
+/// 暂存目录（`<cargo target>\msix-pkg`）跑起来的——于是每次启动都把注册表钉到暂存目录。
+/// 一旦那个目录被清理或搬走，输入法就会「装过却突然消失」（本机真实踩到：清理
+/// `XimeYao\target` 之后，语言列表里的输入法还在，但 DLL 已经被删了）。
+///
+/// 反过来，没装过（System32 没有）时仍然自注册——开发机首次跑 server 就能用。
+fn installed_dll_present() -> bool {
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    std::path::Path::new(&system_root)
+        .join("System32")
+        .join("winxime_tsf.dll")
+        .exists()
+}
+
 pub fn ensure_registered() {
+    if installed_dll_present() {
+        info!("安装版 TSF DLL 已在 System32，跳过自注册（注册表交给安装程序维护）");
+        return;
+    }
+
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }

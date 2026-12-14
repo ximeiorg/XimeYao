@@ -7,6 +7,7 @@
 mod class_factory;
 mod dll;
 mod language_bar;
+mod server_launcher;
 mod text_input_processor;
 
 pub use class_factory::ClassFactory;

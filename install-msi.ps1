@@ -1,4 +1,4 @@
-# 版本号自动从 Cargo.toml 读取（与 msi-build.ps1 的产物命名一致）
+﻿# 版本号自动从 Cargo.toml 读取（与 msi-build.ps1 的产物命名一致）
 # 产物目录问 cargo（本机全局 target-dir 统一到了共享目录，不写死仓库内 target\）。
 $cargoManifest = Join-Path $PSScriptRoot 'Cargo.toml'
 # --frozen：只是读目标目录，不该顺手把 Cargo.lock 的 git source 改写成 path（带 [patch] 时会）。

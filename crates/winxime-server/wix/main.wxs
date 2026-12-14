@@ -116,40 +116,9 @@
                             Source='$(var.CargoTargetBinDir)\rime.dll'
                             KeyPath='yes'/>
                     </Component>
-                    <!-- 语音（sherpa-onnx）运行库：server 导入表直接引用 c-api，
-                         缺了 server 起不来。 -->
-                    <Component Id='sherpa_dll' Guid='*'>
-                        <File
-                            Id='sherpa0'
-                            Name='sherpa-onnx-c-api.dll'
-                            DiskId='1'
-                            Source='$(var.CargoTargetBinDir)\sherpa-onnx-c-api.dll'
-                            KeyPath='yes'/>
-                    </Component>
-                    <Component Id='sherpa_cxx_dll' Guid='*'>
-                        <File
-                            Id='sherpacxx0'
-                            Name='sherpa-onnx-cxx-api.dll'
-                            DiskId='1'
-                            Source='$(var.CargoTargetBinDir)\sherpa-onnx-cxx-api.dll'
-                            KeyPath='yes'/>
-                    </Component>
-                    <Component Id='onnxruntime_dll' Guid='*'>
-                        <File
-                            Id='onnxruntime0'
-                            Name='onnxruntime.dll'
-                            DiskId='1'
-                            Source='$(var.CargoTargetBinDir)\onnxruntime.dll'
-                            KeyPath='yes'/>
-                    </Component>
-                    <Component Id='onnxruntime_providers_dll' Guid='*'>
-                        <File
-                            Id='onnxruntimeproviders0'
-                            Name='onnxruntime_providers_shared.dll'
-                            DiskId='1'
-                            Source='$(var.CargoTargetBinDir)\onnxruntime_providers_shared.dll'
-                            KeyPath='yes'/>
-                    </Component>
+                    <!-- 语音（sherpa-onnx）运行库已下线：语音后端换成 candle，server 不再
+                         链接 sherpa-onnx-c-api / onnxruntime，产物里没有这些文件。
+                         保留注释说明为什么没有它们，免得以后有人以为漏打包。 -->
                     <?if $(var.WithCudaDlls) = 1 ?>
                     <!-- CUDA 包专用：onnxruntime 的 CUDA EP 实现（255MB）。
                          它硬依赖 CUDA 13 运行库的 cublas64_13/cublasLt64_13.dll
@@ -178,6 +147,10 @@
                     <Component Id='RunStartup' Guid='{EC8A2320-6C0B-CC95-81E0-7F182F4A7BF8}'>
                         <RegistryValue Root='HKLM' Key='SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
                             Name='XimeServer' Type='string' Value='[APPLICATIONFOLDER]winxime-server.exe' KeyPath='yes'/>
+                        <!-- 引擎真实路径（D-028）：TSF 连不上管道时按这条把 server 拉起来。
+                             卸载由 winxime-tsf-register 删 HKLM\SOFTWARE\Xime 一并清掉。 -->
+                        <RegistryValue Root='HKLM' Key='SOFTWARE\Xime'
+                            Name='ServerPath' Type='string' Value='[APPLICATIONFOLDER]winxime-server.exe'/>
                     </Component>
                     
                     <!-- User-data folder: schema files for first-run deploy (harvested by heat) -->
@@ -245,13 +218,9 @@
             <ComponentRef Id='binary2'/>
             <ComponentRef Id='tsf_dll'/>
             <ComponentRef Id='rime_dll'/>
-            <!-- 语音运行库：server 导入表直接引用，必须随包安装。
-                 CUDA EP 只在 GPU 包里存在，跟着同一个开关引用，否则 light
-                 会报 ICE21（Component does not belong to any Feature）。 -->
-            <ComponentRef Id='sherpa_dll'/>
-            <ComponentRef Id='sherpa_cxx_dll'/>
-            <ComponentRef Id='onnxruntime_dll'/>
-            <ComponentRef Id='onnxruntime_providers_dll'/>
+            <!-- 语音运行库（sherpa-onnx）已随 candle 后端下线：winxime-server 不再链接
+                 sherpa-onnx-c-api，产物里没有这些 DLL，声明它们会让 light 直接报
+                 LGHT0103（file not found）而打不出包。CUDA EP 同样只剩空开关。 -->
             <?if $(var.WithCudaDlls) = 1 ?>
             <ComponentRef Id='onnxruntime_cuda_dll'/>
             <?endif?>

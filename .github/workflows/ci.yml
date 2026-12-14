@@ -25,35 +25,29 @@ jobs:
       unsigned-msix-id: ${{ steps.upload-msix.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
-      - name: Init nested submodules
-        run: git submodule update --init --recursive
+      # 方案文件不再走 submodule：按固定提交下载（与本地同一份脚本，保证 CI 与本地
+      # 打出来的包一致）。见 DECISIONS「方案文件改为构建时下载」。
+      #
+      # 缓存键里带提交号：换了 PINNED_COMMIT 自然失效、重新下载；同一提交则命中缓存，
+      # 省掉每次 pipeline 的 5 MB 下载。restore-keys 只做兜底（键不匹配时也能复用旧目录，
+      # 反正脚本会核对 .fetched-commit，不符就重下）。
+      - name: Cache rime-wubi
+        uses: actions/cache@v4
+        with:
+          path: rime-wubi
+          key: rime-wubi-a9d394b6abf1c9223c22830f3e5c6b61b57740c1
+          restore-keys: |
+            rime-wubi-
+
+      - name: Fetch rime-wubi (no submodule)
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File .\scripts\fetch-rime-wubi.ps1
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
 
       - uses: Swatinem/rust-cache@v2
-
-      # rust-cache 偶尔会把 target/sherpa-onnx-prebuilt 恢复成“目录在、.lib 不在”
-      # 的残缺状态；sherpa-onnx-sys 的 build.rs 只看 lib 目录是否存在就跳过解压，
-      # 最后链接报 LNK1181: cannot open input file 'sherpa-onnx-c-api.lib'。
-      # 这里检查关键 lib，缺失就删掉解压目录和 build script 输出，强制重新解压
-      # 已缓存的归档（归档本身保留，不额外下载）。
-      - name: Repair cached sherpa-onnx prebuilt
-        shell: pwsh
-        run: |
-          $lib = "target\sherpa-onnx-prebuilt\sherpa-onnx-v1.13.8-win-x64-shared-MT-Release-lib\lib\sherpa-onnx-c-api.lib"
-          if (-not (Test-Path $lib)) {
-            Write-Host "sherpa prebuilt lib missing, forcing re-extract"
-            Get-ChildItem "target\sherpa-onnx-prebuilt" -Directory -ErrorAction SilentlyContinue |
-              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-            Get-ChildItem "target\release\build" -Directory -Filter "sherpa-onnx-sys-*" -ErrorAction SilentlyContinue |
-              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-          } else {
-            Write-Host "sherpa prebuilt lib OK: $lib"
-          }
 
       - name: Build release
         run: cargo build --release --quiet
@@ -94,15 +88,23 @@ jobs:
           # 不再分发 librime 自带 minimal 示例（cangjie5 / luna_pinyin 等会混入
           # 用户 rime 目录，见 DECISIONS 2026-09-30）；rime-wubi 自包含，方案文件
           # 统一进 user-data/。与 msi-build.ps1 / msix-bundle.ps1 一致。
-          $files = Get-ChildItem -Path "rime-wubi" -Recurse -File | Where-Object {
+          #
+          # 目录由上一步 scripts/fetch-rime-wubi.ps1 下载（不再依赖 submodule）；
+          # 这里再兜一次：若上一步被跳过或缓存被清，就现下。
+          $rimeWubiDir = Join-Path $PWD 'rime-wubi'
+          if (-not (Test-Path (Join-Path $rimeWubiDir 'default.yaml'))) {
+            powershell -ExecutionPolicy Bypass -File .\scripts\fetch-rime-wubi.ps1
+            if ($LASTEXITCODE -ne 0) { Write-Error "rime-wubi 下载失败"; exit 1 }
+          }
+          $files = Get-ChildItem -Path $rimeWubiDir -Recurse -File | Where-Object {
             $d = $_.DirectoryName; $n = $_.Name
             -not ($d -like "*\.git*") -and -not ($d -like "*\.github*") -and -not ($d -like "*imgs*") -and
-            -not ($n -like "*.md") -and -not ($n -like ".gitignore") -and -not ($n -like "macOS-*") -and
-            -not ($n -like "*.command") -and -not ($n -like "LICENSE") -and
+            -not ($n -like "*.md") -and -not ($n -like ".gitignore") -and -not ($n -like ".fetched-commit") -and
+            -not ($n -like "macOS-*") -and -not ($n -like "*.command") -and -not ($n -like "LICENSE") -and
             -not ($n -like "squirrel.custom.yaml") -and -not ($n -like "trime.custom.yaml")
           }
           if ($files.Count -eq 0) {
-            Write-Error "rime-wubi 子模块为空（checkout 时没拉取？）"
+            Write-Error "rime-wubi 目录为空（下载失败？）"
             exit 1
           }
 
@@ -110,7 +112,7 @@ jobs:
           if (Test-Path "target\release\user-data") { Remove-Item "target\release\user-data" -Recurse -Force }
           New-Item "target\release\user-data" -ItemType Directory -Force | Out-Null
           foreach ($f in $files) {
-            $rel = $f.FullName.Substring($PWD.Path.Length + "rime-wubi".Length + 2)
+            $rel = $f.FullName.Substring($rimeWubiDir.Length + 1)
             $dest = "target\release\user-data\$rel"
             $dd = Split-Path -Parent $dest
             if (-not (Test-Path $dd)) { New-Item $dd -ItemType Directory -Force | Out-Null }
@@ -147,20 +149,15 @@ jobs:
           # binaries
           Copy-Item "target\release\winxime-server.exe", "target\release\winxime_tsf.dll", "target\release\winxime-setup.exe", "target\release\winxime-tsf-register.exe", "target\release\rime.dll" $packageDir
 
-          # 语音运行库：server 的导入表直接引用 sherpa-onnx-c-api.dll，缺了起不来。
-          # 与 msix-bundle.ps1 Step 1.5 保持一致；缺 mandatory 直接失败而不是
-          # 打出一个装完起不来的包。
-          $mandatoryDlls = @("sherpa-onnx-c-api.dll", "onnxruntime.dll")
+          # 语音运行库：sherpa-onnx 已随 candle 后端下线，产物里没有这些 DLL，
+          # 不再是硬依赖（与 msix-bundle.ps1 Step 1.5 一致：有就带上，没有就跳过）。
           $optionalDlls = @(
             "onnxruntime_providers_shared.dll",
+            "sherpa-onnx-c-api.dll",
             "sherpa-onnx-cxx-api.dll",
+            "onnxruntime.dll",
             "onnxruntime_providers_cuda.dll"
           )
-          foreach ($dll in $mandatoryDlls) {
-            $src = "target\release\$dll"
-            if (-not (Test-Path $src)) { Write-Error "语音运行库缺失：$src"; exit 1 }
-            Copy-Item $src $packageDir
-          }
           foreach ($dll in $optionalDlls) {
             $src = "target\release\$dll"
             if (Test-Path $src) { Copy-Item $src $packageDir }

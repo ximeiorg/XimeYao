@@ -40,6 +40,7 @@
 
 ## §5 机检
 
+- [G] 触发：新增或修改 `.ps1` → 动作：存成 **UTF-8 带 BOM**（首三字节 `EF BB BF`），编辑工具丢掉 BOM 要补回 → 判据：doccheck 的 BOM 检查通过 → 无证据时：不提交。理由：PowerShell 5.1 对无 BOM 脚本按 ANSI 解码，中文注释会拆散字符串并报 `Unexpected token '"`。
 - [G] 触发：文档改动要提交 → 动作：跑 `node scripts/doccheck.mjs` 与 `node scripts/refcheck.mjs` → 判据：两条命令退出码均 0 → 无证据时：不 commit。
 - [G] 触发：机检报错 → 动作：修脚本或修文档 → 判据：复跑通过 → 无证据时：不提交，不加跳过开关。
 - [G] 触发：CI 跑文档门禁 → 动作：执行同样两条命令 → 判据：`docs` job 绿 → 无证据时：按未验证处理。

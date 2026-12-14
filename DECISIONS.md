@@ -3,6 +3,47 @@
 > 2026-11-09 起启用 `D-nnn` 编号与固定字段（写法见 `WORKFLOW.md §6`）；新条目写在下方、按编号从新到旧。
 > 此前的日期标题条目保持原样、不溯改编号；引用旧条目用日期加标题。
 
+## D-028 TSF 在引擎缺失时自己把 server 拉起来（路径以注册表为权威）
+
+- 日期：2026-12-14
+- 状态：生效
+- 背景：实机故障「输入法装好了，却只能打英文」。TSF 前端完好（`C:\Windows\System32\winxime_tsf.dll` + CTF 注册 `Enable=1` + 语言列表可见），坏的是引擎：`Run\XimeServer` 指向早已删除的 `C:\Program Files\Xime\winxime-server.exe`，开发暂存目录又在 2026-12-12 11:35 被改名成 `msix-pkg.old-…`，12/12 18:08 重启之后没有任何人启动 server。取证：进程与命名管道都不存在；`tsf.log` 在 12/14 20:19 只有一条 `Activate`、没有 `start_session` 响应；`server.log` 停在 12/12 10:08Z。TSF 连不上管道时 `process_key_event` 直接 `return false`，键原样交给应用——这就是「只能打英文」。
+- 决策：① 自愈入口放在 TSF 侧（故障就在那里被观察到的）：`activate_impl` 与 `process_key_event` 一旦发现连不上，就在**后台线程**里拉起引擎；② 路径优先**注册表权威值** `HKLM\SOFTWARE\Xime\ServerPath`（MSI 与 `rebuild.ps1` 都写、卸载一并删），回落到 `Run\XimeServer`（HKCU/HKLM，值里可能带引号与参数），再回落到 `%ProgramFiles%\Xime\winxime-server.exe`；③ **拉起前先单独探测一次**（2 秒口径），因为服务端启动时若发现已有引擎，会先关掉它再接管，误判一次就打断用户正在打的字；④ **单飞 + 冷却**：`%LOCALAPPDATA%\Xime\run\engine-launch.lock` 以 `share_mode(0)` 独占打开做跨进程串行化，30 秒冷却，拉起后轮询就绪 ≤15 秒；⑤ 按键路径不再为「引擎不在」付出每次 1 秒的 `CreateFile` 挂起：恢复在飞或 3 秒退避窗口内直接放行。
+- 理由：失败发生在一台「前端已装好」的机器上，用户唯一能看到的信号是「打不出中文」，而 TSF 正好是唯一还能跑起来的那段代码——让它在失败现场自愈，比增加看门狗进程（第三个会死的东西）或让用户重装更直接。路径选择用注册表而不是「猜目录」，是因为**安装布局属于安装程序的知识**：MSI 与 `rebuild.ps1` 各自写自己那份真实路径，TSF 只读，不参与推断。
+- 影响与代价：`winxime-tsf` 多一个模块（约 300 行含单测），后台线程在失败时才起；`IpcClient::connect()` 的 1 秒阻塞被退避窗口挡住，引擎长期不存在时打字不再卡顿；`rebuild.ps1` 多一步写 `ServerPath`（写不进去只警告、不中断，Run 键仍可兜底）；`main.wxs` 的 `RunStartup` 组件多一条 `RegistryValue`。
+- 遗留：① 「服务未启动」的**可见**提示未做——没有 server 就没有托盘与通知通道，要另设计 TSF 侧的 UI 线程/Shell_NotifyIcon，单独一轮；② AppContainer（UWP）宿主里 TSF 起不了进程，这类宿主只能等引擎在别处起来，日志里会是一条 WARN；③ `full-uninstall.ps1` 仍硬依赖 `winxime-tsf-register.exe`（该 exe 不在时第一步就 `exit 1`，卸载路径要单独修）；④ 实机四条验收待用户跑（见 `docs/verify/2026-12-14-engine-missing-self-heal.md`）。
+
+## D-027 方案文件（rime-wubi）改为构建时下载，不再用 submodule
+
+- 日期：2026-12-12
+- 状态：生效
+- 背景：`rime-wubi` 是方案文件（`.schema.yaml` / `.dict.yaml` / `lua/`），只需要**打进安装包**，没有一行被编译。它却以 submodule 形式挂在仓库里，带来三个实际问题：① 任何一次克隆 / CI checkout 忘了 `--recursive`，它就是个空目录，打包不报错但**装完没有输入方案**；② 多一层 `.git/modules` 状态，打包过滤还得专门排除 `.git`；③ 本地开发时它会带着 `build/`（rime 部署产物）一起被拷进包，把陈旧的编译结果发出去。
+- 决策：删掉 submodule（`.gitmodules` + gitlink + `.git/modules/rime-wubi`），改成 `scripts/fetch-rime-wubi.ps1`：按**固定提交** `a9d394b6`（原 submodule 指向的 `2.1.2-8-ga9d394b`）从 `codeload.github.com` 下 zip、解到仓库根 `rime-wubi\`、写 `.fetched-commit` 标记做缓存与幂等。`msix-bundle.ps1` / `msi-build.ps1` 发现目录里没有 `default.yaml` 就自动下载；CI 用**同一条脚本**（`checkout` 不再 `submodules: recursive`）。`rime-wubi/` 进 `.gitignore`。
+- 理由：它是**打包内容**，不是源码——那就该在打包时取、按提交号取、取不到就失败。钉提交保证「同一份源码 ⇒ 同一份方案文件」，codeload 的 zip 不需要 git 客户端，CI 与本地走的是同一条路径，不会出现"本地有、CI 空"这种只在发布时才暴露的差异。
+- **缓存（不许每次构建都下载）**：两级——① `rime-wubi\.fetched-commit` 与固定提交一致就直接返回（零网络，实测 0.3s）；② 下载过的 zip 存到 `%LOCALAPPDATA%\Xime\cache\rime-wubi-<sha>.zip`（可用 `RIME_WUBI_CACHE` 覆盖），目录被 `git clean -xfd` 删掉时从本地 zip 解（实测 0.8s、不联网）。CI 另配 `actions/cache` 缓存 `rime-wubi` 目录，键里带提交号——同一提交命中缓存，换 `PINNED_COMMIT` 自然失效。
+- 影响与代价：首次打包要联网（约 5 MB，之后命中 `.fetched-commit` 直接跳过；`-Force` 强制重下）；升级方案文件是改脚本里的 `PINNED_COMMIT` 一行。顺带修正了两处与 candle 后端不一致的打包断点：`main.wxs` 删掉已不存在的 4 个 sherpa 运行库组件（否则 `light` 报 `LGHT0103` 打不出 MSI），`msi-build.ps1` 里从没定义过的 `$librimeRoot` 改成从 `cargo metadata` 推导 rime.dll 路径。
+- 遗留：CI 未实跑（本地已按 CI 的等价步骤验证：干净状态自动下载、打包产物含 21 个方案文件、MSI 管理安装解出 40 个文件）；`rime-wubi` 上游若有 tag 变更，需要人工改 `PINNED_COMMIT`。
+
+## D-026 服务器不再自注册 TSF（否则注册表被钉在暂存目录，清目录=输入法消失）
+
+- 日期：2026-12-12
+- 状态：生效
+- 背景：实机故障「装好了却用不了」的根因链：① `winxime-server.exe` 每次启动都调 `register::ensure_registered()` → `register_profile()` → `register_dll()`，后者把**服务器自己所在目录**里的 `winxime_tsf.dll` 加载后调 `DllRegisterServer`，于是 `InprocServer32` 被写成「暂存目录路径」；② 服务器通常从 `<cargo target>\msix-pkg` 跑，一旦那个目录被清理/搬迁，注册表就指向一个不存在的 DLL（本轮清理 `XimeYao\target` 后正是此病：语言列表里有输入法，DLL 却已经被删）；③ 顺带 `RegisterProfile` 会把 `Enable` 重置，语言列表里又变回未启用。
+- 决策：`ensure_registered()` 先看 `%SystemRoot%\System32\winxime_tsf.dll` 是否存在——**存在就认定注册表由安装程序维护，启动时完全不碰注册**（日志写「安装版 TSF DLL 已在 System32，跳过自注册」）；不存在（开发机首次跑）才走原来的自注册。
+- 理由：注册是**安装动作**，不该由常驻进程每次启动重做。安装版放在 System32、路径稳定；暂存目录天生是临时的，把它写进注册表等于把「能不能输入」绑在构建产物目录上。让服务器在"已经装好"的机器上完全不写注册，比在程序里做十种路径兜底都可靠。
+- 影响与代价：`rebuild.ps1` 的 Step 3b 成为**唯一**的注册入口，注册失败必须让脚本失败（已改成 `exit 1`，并自检 `InprocServer32` 指向的文件真实存在、`Enable=1`）；`InprocServer32` 还被显式钉成 System32 路径，不再依赖加载器「同名模块已加载」时的行为。
+- 遗留：`%APPDATA%\Xime\logs\setup.log` 已经 963 MB、`server.log` 73 MB，日志没有轮转——单列一件事处理。实机输入体验（打字/候选/图标）仍待用户确认。
+
+## D-025 打包脚本自己算 target 目录并强制给 cargo，不再问 `cargo metadata`
+
+- 日期：2026-12-12
+- 状态：生效
+- 背景：`D-020` 把 target 目录统一到 `D:\cargo-target` 后，`rebuild.ps1` / `msix-bundle.ps1` 改成跑 `cargo metadata` 取 `target_directory`。实机踩中：**提权实例里这个子进程算出来的目录是仓库内 `target\`**（`cargo` 不在其 PATH、或它那套 HOME/CARGO_HOME 与调用者不一致），于是构建写进 `D:\cargo-target`、脚本却去 `XimeYao\target\release` 找产物，报四条「找不到 winxime-server.exe」。`2>$null` 还把这些失败全吞了。
+- 决策：① 目标目录**不再问 cargo**，改为读同一份权威配置——`CARGO_TARGET_DIR` → `%CARGO_HOME%/config.toml` 或 `~/.cargo/config.toml` 的 `[build] target-dir` → 仓库内 `target\`（并打印实际用的来源）；② 构建前把结果**写回 `CARGO_TARGET_DIR`** 再调 cargo，让「脚本找的目录」与「cargo 写的目录」在机制上不可能分叉；③ 构建后校验产物存在，缺失就报出 `cargo` 路径与目标目录，而不是一路跑到暂存才炸；④ 提权重启时用新参数 `-CargoTarget` 把父实例算好的目录带过去。
+- 理由：目录是**机器级事实**，读配置文件是确定性的；`cargo metadata` 是另一个进程，它的环境（PATH/HOME/提权令牌）未必与被调用方一致——用它当唯一真源，等于把"环境一致性"变成隐式契约。环境变量优先级最高，写回它就是把这个契约显式化。
+- 影响与代价：`rebuild.ps1` / `msix-bundle.ps1` 各多一段解析逻辑（约 25 行，含中文注释）；CI 上没有全局配置，解析回落仓库内 `target\`，行为不变。
+- 遗留：`Cargo.lock` 仍会被 `[patch]` 抹掉 git source（见 `D-018`）；已加 `scripts/fix-lock.ps1` 一键复原（跑 `cargo fetch` 前后自动挪开/放回 `[patch]`）。实机注册（`Add-AppxPackage -Register`）仍必须管理员，我这边点不了 UAC。
+
 ## D-024 托盘图标改用「中 / 英」单字形 + 品牌色，并出多尺寸帧
 
 - 日期：2026-12-12

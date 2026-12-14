@@ -8,5 +8,12 @@ Cargo.lock
 /installer
 /*.zip
 rime-data
+# rime-wubi 方案文件：构建/打包时由 scripts/fetch-rime-wubi.ps1 按固定提交下载
+# （不再用 submodule，见 DECISIONS 的「方案文件改为构建时下载」）
+/rime-wubi/
+# WiX harvest 产物（heat 生成，含本机绝对路径）：userdata.wxs 从未入库；
+# resources.wxs 历史上被提交过，但同样每次打包都会被重写成绝对路径。
+/crates/winxime-server/wix/userdata.wxs
+/crates/winxime-server/wix/user-data.wxs
 # local cargo config
 .cargo/config.toml

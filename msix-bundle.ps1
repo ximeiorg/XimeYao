@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Version = "",
     [switch]$Sign,
     [switch]$Register,
@@ -21,16 +21,36 @@ Set-Location -LiteralPath $PSScriptRoot
 # 目标目录一律问 cargo（本机全局 ~/.cargo/config.toml 把 target-dir 统一到了共享目录）。
 # 不写死 `target\`：统一之后那是个不存在的路径，问题会以"找不到 winxime-server.exe"的形式
 # 在打包最后一步才暴露。没有全局配置时（CI）cargo 返回仓库内 target\。
-$cargoManifest = Join-Path $PSScriptRoot 'Cargo.toml'
-# --frozen：只是读目标目录，不该顺手把 Cargo.lock 的 git source 改写成 path（带 [patch] 时会）。
-$cargoMeta = & cargo metadata --no-deps --frozen --format-version 1 --manifest-path $cargoManifest 2>$null
-if ($LASTEXITCODE -ne 0) {
-    # 锁文件与清单不同步时 --frozen 会拒绝；退回普通模式，宁可脏锁也要拿到正确路径。
-    $cargoMeta = & cargo metadata --no-deps --format-version 1 --manifest-path $cargoManifest 2>$null
+#
+# cargo 可能不在提权进程的 PATH 上（UAC 新进程不一定继承调用者会话的 PATH），
+# `& cargo` 抛 CommandNotFound 会被 `2>$null` 吞掉、$LASTEXITCODE 还停在旧值，
+# 于是静默回落到仓库内 target\ —— 先在 PATH 与 %USERPROFILE%\.cargo\bin 里定下绝对路径。
+$cargoExe = (Get-Command cargo -ErrorAction SilentlyContinue).Source
+if (-not $cargoExe) {
+    foreach ($cand in @("$env:USERPROFILE\.cargo\bin\cargo.exe", "$env:CARGO_HOME\bin\cargo.exe")) {
+        if ($cand -and (Test-Path $cand)) { $cargoExe = $cand; break }
+    }
 }
+# 目标目录（仅当调用方没传 -TargetDir 时才需要）：
+#   1) 环境变量 CARGO_TARGET_DIR（rebuild.ps1 在构建前会显式设成同一个目录，子进程直接继承）
+#   2) %CARGO_HOME%/config.toml 或 ~/.cargo/config.toml 的 `[build] target-dir`
+#   3) 都没有才回落仓库内 target\
+# 不用 `cargo metadata` 问：那是另一个进程，环境未必与调用者一致，实测出现过"构建写进
+# D:\cargo-target、脚本却去仓库内 target\ 找产物"的错位。
 $cargoTarget = $null
-if ($LASTEXITCODE -eq 0 -and $cargoMeta) {
-    try { $cargoTarget = (($cargoMeta -join "`n") | ConvertFrom-Json).target_directory } catch { }
+if ($env:CARGO_TARGET_DIR) {
+    $cargoTarget = $env:CARGO_TARGET_DIR
+} else {
+    $configs = @()
+    if ($env:CARGO_HOME) { $configs += (Join-Path $env:CARGO_HOME 'config.toml') }
+    if ($env:USERPROFILE) { $configs += (Join-Path $env:USERPROFILE '.cargo\config.toml') }
+    if ($env:HOME) { $configs += (Join-Path $env:HOME '.cargo\config.toml') }
+    foreach ($cfg in ($configs | Select-Object -Unique)) {
+        if (-not (Test-Path $cfg)) { continue }
+        $hit = Select-String -Path $cfg -Pattern '^\s*target-dir\s*=\s*"([^"]+)"' -ErrorAction SilentlyContinue |
+            Select-Object -Last 1
+        if ($hit) { $cargoTarget = $hit.Matches[0].Groups[1].Value -replace '\\\\', '\'; break }
+    }
 }
 if (-not $cargoTarget) { $cargoTarget = Join-Path $PSScriptRoot 'target' }
 if ($TargetDir -eq "") { $TargetDir = Join-Path $cargoTarget 'release' }
@@ -75,6 +95,17 @@ New-Item "$packageDir\resources" -ItemType Directory -Force | Out-Null
 
 # 1. Copy binaries
 Write-Host "Step 1: Copying binaries..." -ForegroundColor Yellow
+Write-Host "  来源目录: $TargetDir" -ForegroundColor DarkGray
+# 先确认来源目录里真有产物：否则下面四行 Copy-Item 会连着报四条「找不到路径」，
+# 真正的信息（来源目录选错了）被淹没。
+if (-not (Test-Path (Join-Path $TargetDir 'winxime-server.exe'))) {
+    Write-Host "ERROR: $TargetDir 下没有 winxime-server.exe —— 二进制来源目录不对。" -ForegroundColor Red
+    Write-Host "       现在解析到的来源: $TargetDir" -ForegroundColor Yellow
+    Write-Host "       目标目录来自 cargo metadata 的 target_directory；请先在仓库根跑：" -ForegroundColor Yellow
+    Write-Host "         cargo metadata --no-deps --format-version 1" -ForegroundColor Yellow
+    Write-Host "       核对里面的 target_directory，再确认该目录下已有 release 构建产物。" -ForegroundColor Yellow
+    exit 1
+}
 Copy-Item "$TargetDir\winxime-server.exe" $packageDir
 Copy-Item "$TargetDir\winxime_tsf.dll" $packageDir
 Copy-Item "$TargetDir\winxime-setup.exe" $packageDir
@@ -84,7 +115,7 @@ if (Test-Path $rimeDll) {
     Copy-Item $rimeDll $packageDir
 } else {
     Write-Warning "rime.dll not found at $TargetDir, copying from libimedesktop..."
-    $json = (& cargo metadata --format-version 1 2>$null) | ConvertFrom-Json
+    $json = if ($cargoExe) { (& $cargoExe metadata --format-version 1 2>$null) | ConvertFrom-Json } else { $null }
     $pkg = $json.packages | Where-Object { $_.name -eq 'librime-sys2' }
     if (-not $pkg) { Write-Error "librime-sys2 not found"; exit 1 }
     $manifestPath = $pkg.manifest_path
@@ -96,16 +127,34 @@ if (Test-Path $rimeDll) {
     Copy-Item $rimeDll $packageDir
 }
 
-# 1.5. Copy speech (sherpa-onnx) runtime DLLs
-#      winxime-server 的导入表直接引用 sherpa-onnx-c-api.dll（链接期就定下了），
-#      少了它 server 根本起不来；onnxruntime.dll 是它的依赖，
-#      providers_shared 由 onnxruntime 运行时按需加载。
-#      CUDA 分包另外多一个 provider（`onnxruntime_providers_cuda.dll`，
-#      CPU 包的目录里没有，有就带上——同一份脚本管两种包）。
-#      不带 providers_tensorrt：它导入 nvinfer_10/nvonnxparser_10/cudnn64_9，
-#      我们从不请求 TensorRT EP，带上只会多一份装不全的运行库依赖。
+# 1.5. 语音运行库
+#
+# 语音后端已经换成 candle（`xime-infer` + `xime-speech-service`，见 D-017/D-022）：
+# **不再链接 sherpa-onnx**，所以标准构建产物里没有 sherpa-onnx-c-api.dll /
+# onnxruntime.dll，这一步以前硬性要求它们、缺了直接 exit，等于把 candle 构建判成失败。
+#
+# 现在按"二进制到底要不要"来决定：读 winxime-server.exe 的导入表字符串，
+# 真要 sherpa 才当硬依赖；不要就只提示一句。CUDA 分包多出来的 provider DLL
+# 若存在仍一并带上（同一份脚本管两种包）。
 Write-Host "Step 1.5: Copying speech runtime DLLs..." -ForegroundColor Yellow
-$mandatoryDlls = @("sherpa-onnx-c-api.dll", "onnxruntime.dll")
+function Test-BinaryReferences {
+    param([string]$Path, [string]$Needle)
+    if (-not (Test-Path $Path)) { return $false }
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $needleBytes = [System.Text.Encoding]::ASCII.GetBytes($Needle)
+    $limit = $bytes.Length - $needleBytes.Length
+    for ($i = 0; $i -le $limit; $i++) {
+        if ($bytes[$i] -ne $needleBytes[0]) { continue }
+        $match = $true
+        for ($j = 1; $j -lt $needleBytes.Length; $j++) {
+            if ($bytes[$i + $j] -ne $needleBytes[$j]) { $match = $false; break }
+        }
+        if ($match) { return $true }
+    }
+    return $false
+}
+$needsSherpa = Test-BinaryReferences -Path "$TargetDir\winxime-server.exe" -Needle "sherpa-onnx-c-api.dll"
+$mandatoryDlls = if ($needsSherpa) { @("sherpa-onnx-c-api.dll", "onnxruntime.dll") } else { @() }
 $optionalDlls = @(
     "onnxruntime_providers_shared.dll",
     "sherpa-onnx-cxx-api.dll",
@@ -113,12 +162,15 @@ $optionalDlls = @(
 )
 foreach ($dll in $mandatoryDlls) {
     $srcDll = "$TargetDir\$dll"
-    if (-not (Test-Path $srcDll)) { Write-Error "语音运行库缺失：$srcDll（sherpa-onnx 没构建成功？）"; exit 1 }
+    if (-not (Test-Path $srcDll)) { Write-Error "语音运行库缺失：$srcDll（这个二进制链接了 sherpa-onnx，却没带运行库）"; exit 1 }
     Copy-Item $srcDll $packageDir
 }
 foreach ($dll in $optionalDlls) {
     $srcDll = "$TargetDir\$dll"
     if (Test-Path $srcDll) { Copy-Item $srcDll $packageDir }
+}
+if (-not $needsSherpa) {
+    Write-Host "  winxime-server 不引用 sherpa-onnx（candle 后端），跳过 sherpa 运行库" -ForegroundColor DarkGray
 }
 
 # 2. data/ 不再分发（librime\data\minimal 的示例方案与语料会混入用户 rime
@@ -133,10 +185,20 @@ if (Test-Path "$packageDir\data") {
     }
 }
 
-# 3. Copy rime-wubi data (to user-data/, deployed to %APPDATA% on first run)
+# 3. rime-wubi 方案文件（构建时下载，不再用 submodule）
 Write-Host "Step 3: Copying rime-wubi data..." -ForegroundColor Yellow
+$rimeWubiDir = Join-Path $PSScriptRoot 'rime-wubi'
+if (-not (Test-Path (Join-Path $rimeWubiDir 'default.yaml'))) {
+    Write-Host "  rime-wubi 不在位，先下载（固定提交，见 scripts/fetch-rime-wubi.ps1）" -ForegroundColor DarkGray
+    # 用独立进程调用：脚本里的 exit N 不会连带结束本脚本，退出码也干净。
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts\fetch-rime-wubi.ps1') -RepoRoot $PSScriptRoot
+    if (-not (Test-Path (Join-Path $rimeWubiDir 'default.yaml'))) {
+        Write-Host "ERROR: rime-wubi 下载失败（exit=$LASTEXITCODE），无法打包方案文件。" -ForegroundColor Red
+        exit 1
+    }
+}
 New-Item "$packageDir\user-data" -ItemType Directory -Force | Out-Null
-$rimeWubiFiles = Get-ChildItem -Path "rime-wubi" -Recurse -File | Where-Object {
+$rimeWubiFiles = Get-ChildItem -Path $rimeWubiDir -Recurse -File | Where-Object {
     $dir = $_.DirectoryName
     $name = $_.Name
     -not ($dir -like "*\.git*") -and
@@ -144,6 +206,7 @@ $rimeWubiFiles = Get-ChildItem -Path "rime-wubi" -Recurse -File | Where-Object {
     -not ($dir -like "*imgs*") -and
     -not ($name -like "*.md") -and
     -not ($name -like ".gitignore") -and
+    -not ($name -like ".fetched-commit") -and
     -not ($name -like "macOS-*") -and
     -not ($name -like "*.command") -and
     -not ($name -like "LICENSE") -and
@@ -151,7 +214,7 @@ $rimeWubiFiles = Get-ChildItem -Path "rime-wubi" -Recurse -File | Where-Object {
     -not ($name -like "trime.custom.yaml")
 }
 foreach ($file in $rimeWubiFiles) {
-    $relativePath = $file.FullName.Substring($PWD.Path.Length + "rime-wubi".Length + 2)
+    $relativePath = $file.FullName.Substring($rimeWubiDir.Length + 1)
     $destPath = "$packageDir\user-data\$relativePath"
     $destDir = Split-Path -Parent $destPath
     if (-not (Test-Path $destDir)) { New-Item $destDir -ItemType Directory -Force | Out-Null }
@@ -236,7 +299,9 @@ Write-Host "Step 6: Creating MSIX package..." -ForegroundColor Yellow
 $wixDir = Join-Path $cargoTarget 'wix'
 if (-not (Test-Path $wixDir)) { New-Item $wixDir -ItemType Directory -Force | Out-Null }
 $msixPath = Join-Path $wixDir "ximeyao-$Version-x86_64.msix"
-& $makeAppx pack /d $packageDir /p $msixPath /l
+# /o = 覆盖已存在的同名包。不加的话 MakeAppx 会**停下来等"是否覆盖"的输入**，
+# 从脚本里调用就是无限挂起（第一次打包成功、第二次就卡死，现象像死循环）。
+& $makeAppx pack /d $packageDir /p $msixPath /l /o
 if ($LASTEXITCODE -ne 0) { Write-Error "MakeAppx failed"; exit 1 }
 
 # Install unsigned (for testing without signing)
