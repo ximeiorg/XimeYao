@@ -229,9 +229,16 @@ jobs:
       - name: Assert C++ engine absent
         shell: pwsh
         run: |
-          $out = cargo tree -p winxime-server --no-default-features --features winxime-server/libxime -e features -i librime 2>&1
-          if ($LASTEXITCODE -eq 0) {
-            Write-Error "librime 仍在 libxime 依赖图里（feature 穿透漏了）：$out"
+          # 用「列出整棵依赖树再找 librime」而不是 `cargo tree -i librime`：后者在
+          # 「没有这个包」时退出 1（正是我们要的结果），但 GitHub Actions 的 pwsh
+          # 外壳会在脚本末尾 `exit $LASTEXITCODE`，把那个 1 当成步骤失败（实测踩到）。
+          # 另外把 native stderr 与 ErrorActionPreference 解耦，避免 PS 5.1 上把
+          # cargo 的 warning 当终止错误。
+          $PSNativeCommandUseErrorActionPreference = $false
+          $tree = cargo tree -p winxime-server --no-default-features --features winxime-server/libxime -e features 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { Write-Error "cargo tree 失败（exit=$LASTEXITCODE）：$tree"; exit 1 }
+          if ($tree -match 'librime v\d') {
+            Write-Error "librime 仍在 libxime 依赖图里（feature 穿透漏了）"
             exit 1
           }
           if (Test-Path "target-libxime\release\rime.dll") {
