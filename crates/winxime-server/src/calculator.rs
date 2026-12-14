@@ -40,18 +40,18 @@ const ERR_DIV_ZERO: &str = "⚠ 不能除以 0";
 const ERR_INVALID: &str = "⚠ 算式有误";
 
 /// 小键盘数字 keysym 上界（librime 只定义了 XK_KP_0；0xFFB0..=0xFFB9 连续）。
-const XK_KP_9: i32 = librime::key::XK_KP_0 + 9;
+const XK_KP_9: i32 = xime_rime::key::XK_KP_0 + 9;
 
 /// librime 的这几个常量是 `u32`（RimeKeyCode），而 IPC 的 keycode 是 `i32`。
 /// match 的模式必须是常量，所以先转换成本模块的 i32 常量。
-const XK_BACKSPACE: i32 = librime::key::XK_BACK_SPACE as i32;
-const XK_ESC: i32 = librime::key::XK_ESCAPE as i32;
-const XK_ENTER: i32 = librime::key::XK_RETURN as i32;
-const XK_SPC: i32 = librime::key::XK_SPACE as i32;
-const XK_LEFT_I: i32 = librime::key::XK_LEFT as i32;
-const XK_RIGHT_I: i32 = librime::key::XK_RIGHT as i32;
-const XK_UP_I: i32 = librime::key::XK_UP as i32;
-const XK_DOWN_I: i32 = librime::key::XK_DOWN as i32;
+const XK_BACKSPACE: i32 = xime_rime::key::XK_BACK_SPACE as i32;
+const XK_ESC: i32 = xime_rime::key::XK_ESCAPE as i32;
+const XK_ENTER: i32 = xime_rime::key::XK_RETURN as i32;
+const XK_SPC: i32 = xime_rime::key::XK_SPACE as i32;
+const XK_LEFT_I: i32 = xime_rime::key::XK_LEFT as i32;
+const XK_RIGHT_I: i32 = xime_rime::key::XK_RIGHT as i32;
+const XK_UP_I: i32 = xime_rime::key::XK_UP as i32;
+const XK_DOWN_I: i32 = xime_rime::key::XK_DOWN as i32;
 
 /// 方案文件解析缓存：`(方案 id, 是否占用触发键)`。
 static TRIGGER_BLOCKED: Mutex<Option<(String, bool)>> = Mutex::new(None);
@@ -248,7 +248,7 @@ fn auto_detect_from_yaml(text: &str) -> bool {
 
 /// 这颗键能不能作为影子缓冲的起点（数字行 + 小键盘数字）。
 pub fn is_shadow_starter(keysym: i32) -> bool {
-    (0x30..=0x39).contains(&keysym) || (librime::key::XK_KP_0..=XK_KP_9).contains(&keysym)
+    (0x30..=0x39).contains(&keysym) || (xime_rime::key::XK_KP_0..=XK_KP_9).contains(&keysym)
 }
 
 /// 影子缓冲是否激活（已吞下数字、还没遇到运算符）。
@@ -611,16 +611,16 @@ fn classify_shadow_key(keysym: i32) -> ShadowAction {
         0x2B | 0x2D | 0x2A | 0x2F | 0x25 | 0x5E | 0x28 | 0x29 => {
             ShadowAction::Operator(keysym as u8 as char)
         }
-        librime::key::XK_KP_0..=XK_KP_9 => {
-            let digit = (keysym - librime::key::XK_KP_0) as u8;
+        xime_rime::key::XK_KP_0..=XK_KP_9 => {
+            let digit = (keysym - xime_rime::key::XK_KP_0) as u8;
             ShadowAction::Append((b'0' + digit) as char)
         }
-        librime::key::XK_KP_DECIMAL => ShadowAction::Append('.'),
-        librime::key::XK_KP_ADD => ShadowAction::Operator('+'),
-        librime::key::XK_KP_SUBTRACT => ShadowAction::Operator('-'),
-        librime::key::XK_KP_MULTIPLY => ShadowAction::Operator('*'),
-        librime::key::XK_KP_DIVIDE => ShadowAction::Operator('/'),
-        librime::key::XK_EQUAL => ShadowAction::Finish,
+        xime_rime::key::XK_KP_DECIMAL => ShadowAction::Append('.'),
+        xime_rime::key::XK_KP_ADD => ShadowAction::Operator('+'),
+        xime_rime::key::XK_KP_SUBTRACT => ShadowAction::Operator('-'),
+        xime_rime::key::XK_KP_MULTIPLY => ShadowAction::Operator('*'),
+        xime_rime::key::XK_KP_DIVIDE => ShadowAction::Operator('/'),
+        xime_rime::key::XK_EQUAL => ShadowAction::Finish,
         XK_ENTER | 0xFF8D => ShadowAction::CommitDigits,
         0xFFBE..=0xFFD5 => ShadowAction::PassThrough,
         XK_BACKSPACE => ShadowAction::Backspace,
@@ -683,9 +683,9 @@ pub fn try_enter_shadow(
         return None;
     }
     if modifiers
-        & (librime::key::K_CONTROL_MASK
-            | librime::key::K_ALT_MASK
-            | librime::key::K_RELEASE_MASK) as i32
+        & (xime_rime::key::K_CONTROL_MASK
+            | xime_rime::key::K_ALT_MASK
+            | xime_rime::key::K_RELEASE_MASK) as i32
         != 0
     {
         return None;
@@ -701,7 +701,7 @@ pub fn try_enter_shadow(
         let first = if (0x30..=0x39).contains(&keysym) {
             keysym as u8 as char
         } else {
-            (b'0' + (keysym - librime::key::XK_KP_0) as u8) as char
+            (b'0' + (keysym - xime_rime::key::XK_KP_0) as u8) as char
         };
         *shadow = Some(first.to_string());
     }
@@ -728,10 +728,10 @@ pub fn handle_shadow_key(
     let Some(value) = shadow.as_mut() else {
         return ActiveKeyOutcome::Delegated;
     };
-    if modifiers & librime::key::K_RELEASE_MASK as i32 != 0 {
+    if modifiers & xime_rime::key::K_RELEASE_MASK as i32 != 0 {
         return ActiveKeyOutcome::NotAKeyDown;
     }
-    if modifiers & (librime::key::K_CONTROL_MASK | librime::key::K_ALT_MASK) as i32 != 0 {
+    if modifiers & (xime_rime::key::K_CONTROL_MASK | xime_rime::key::K_ALT_MASK) as i32 != 0 {
         let digits = shadow.take().unwrap_or_default();
         drop(shadow);
         return shadow_replay(digits, keysym, modifiers, session_id, eng, context, window);
@@ -1149,7 +1149,7 @@ enum CalcAction {
 /// `horizontal` 决定候选切换用哪根轴：横向候选用 ←/→，纵向候选用 ↑/↓；
 /// **另一根轴仍然退出**（把光标移动能力留给用户），这是红线在计算器里的折中。
 fn action_for_key(keysym: i32, modifiers: i32, horizontal: bool) -> Option<CalcAction> {
-    use librime::key::{K_ALT_MASK, K_CONTROL_MASK, K_RELEASE_MASK};
+    use xime_rime::key::{K_ALT_MASK, K_CONTROL_MASK, K_RELEASE_MASK};
 
     if modifiers & (K_RELEASE_MASK as i32) != 0 {
         return None;
@@ -1181,17 +1181,17 @@ fn action_for_key(keysym: i32, modifiers: i32, horizontal: bool) -> Option<CalcA
         }
         // 再次按触发的 `=`：有结果就上屏（见模块注释）；没有结果则退出并放行，
         // 让 rime 的 punctuator 把 `=` 当作普通的 ＝ 提交。
-        librime::key::XK_EQUAL => CalcAction::CommitAttempt,
+        xime_rime::key::XK_EQUAL => CalcAction::CommitAttempt,
         // 小键盘：数字与四则运算（2026-10-23 起小键盘键码已正确映射 KP_*）
-        librime::key::XK_KP_0..=XK_KP_9 => {
-            let digit = (keysym - librime::key::XK_KP_0) as u8;
+        xime_rime::key::XK_KP_0..=XK_KP_9 => {
+            let digit = (keysym - xime_rime::key::XK_KP_0) as u8;
             CalcAction::Input((b'0' + digit) as char)
         }
-        librime::key::XK_KP_DECIMAL => CalcAction::Input('.'),
-        librime::key::XK_KP_ADD => CalcAction::Input('+'),
-        librime::key::XK_KP_SUBTRACT => CalcAction::Input('-'),
-        librime::key::XK_KP_MULTIPLY => CalcAction::Input('*'),
-        librime::key::XK_KP_DIVIDE => CalcAction::Input('/'),
+        xime_rime::key::XK_KP_DECIMAL => CalcAction::Input('.'),
+        xime_rime::key::XK_KP_ADD => CalcAction::Input('+'),
+        xime_rime::key::XK_KP_SUBTRACT => CalcAction::Input('-'),
+        xime_rime::key::XK_KP_MULTIPLY => CalcAction::Input('*'),
+        xime_rime::key::XK_KP_DIVIDE => CalcAction::Input('/'),
         // 编辑 / 提交
         XK_BACKSPACE => CalcAction::Backspace,
         XK_ESC => CalcAction::Clear,
@@ -1334,7 +1334,7 @@ fn display_preedit(expr: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use librime::key::{
+    use xime_rime::key::{
         K_ALT_MASK, K_CONTROL_MASK, K_RELEASE_MASK, K_SHIFT_MASK, XK_EQUAL, XK_KP_0, XK_KP_ADD,
     };
 

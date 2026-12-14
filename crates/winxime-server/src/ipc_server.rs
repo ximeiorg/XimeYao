@@ -881,11 +881,11 @@ fn handle_key_event(
     // （见 calculator::trigger_blocked 的动态检测），`=` 照常走 rime。
     // 放在英文态早退之后：英文态下输入法是透明的，不接管任何键。
     if let IpcRequestData::KeyEvent(key) = &request.data {
-        if key.keycode == librime::key::XK_EQUAL
+        if key.keycode == xime_rime::key::XK_EQUAL
             && key.modifiers
-                & (librime::key::K_CONTROL_MASK
-                    | librime::key::K_ALT_MASK
-                    | librime::key::K_RELEASE_MASK) as i32
+                & (xime_rime::key::K_CONTROL_MASK
+                    | xime_rime::key::K_ALT_MASK
+                    | xime_rime::key::K_RELEASE_MASK) as i32
                 == 0
         {
             if let Some(response) =
@@ -901,9 +901,9 @@ fn handle_key_event(
     // 默认关闭（见 calculator::auto_detect_enabled）。
     if let IpcRequestData::KeyEvent(key) = &request.data {
         let plain = key.modifiers
-            & (librime::key::K_CONTROL_MASK
-                | librime::key::K_ALT_MASK
-                | librime::key::K_RELEASE_MASK) as i32
+            & (xime_rime::key::K_CONTROL_MASK
+                | xime_rime::key::K_ALT_MASK
+                | xime_rime::key::K_RELEASE_MASK) as i32
             == 0;
         if plain && crate::calculator::is_shadow_starter(key.keycode) && !eng.is_composing() {
             let no_suggestion = context.read(|c| c.suggestion_state.is_none());
@@ -1026,8 +1026,12 @@ fn handle_dict_command(
     match request.command {
         IpcCommand::ListUserDicts => {
             tracing::info!("ListUserDicts requested");
-            let dicts = librime::list_user_dicts();
-            let sync_dir = librime::get_user_data_sync_dir();
+            let dicts = xime_rime::list_user_dicts();
+            // rime 的 sync 目录：librime 后端由 C 接口给出，libxime 没有这个回调，
+            // 两边都等价于「用户数据目录下的 sync」（`D-029`）。
+            let sync_dir = xime_rime::user_data_dir()
+                .map(|dir| dir.join("sync").to_string_lossy().into_owned())
+                .unwrap_or_default();
             IpcResponse {
                 dict_response: Some(winxime_ipc::DictResponse {
                     dicts,
@@ -1138,7 +1142,7 @@ fn handle_dict_command(
                 _ => None,
             };
             let result = match dict {
-                Some(name) => librime::backup_user_dict(&name)
+                Some(name) => xime_rime::backup_user_dict(&name)
                     .map(|_| 0)
                     .map_err(|e| dict_op_reason("备份用户词典失败", e)),
                 None => Err("缺少词典名".to_string()),
@@ -1165,7 +1169,7 @@ fn handle_dict_command(
                 return dict_error(request.session_id, "缺少快照路径");
             };
             match crate::dict_paths::validate_input_path(&raw, user_data_dir) {
-                Ok(path) => match librime::restore_user_dict(&path.to_string_lossy()) {
+                Ok(path) => match xime_rime::restore_user_dict(&path.to_string_lossy()) {
                     Ok(()) => IpcResponse::ok(request.session_id),
                     Err(e) => dict_error(
                         request.session_id,
@@ -1191,7 +1195,7 @@ fn handle_dict_command(
             };
             let path = crate::dict_paths::export_path(&dict);
             let path_str = path.to_string_lossy().into_owned();
-            match librime::export_user_dict(&dict, &path_str) {
+            match xime_rime::export_user_dict(&dict, &path_str) {
                 Ok(count) => IpcResponse {
                     dict_response: Some(winxime_ipc::DictResponse {
                         count,
@@ -1217,7 +1221,7 @@ fn handle_dict_command(
                 return dict_error(request.session_id, "缺少词典名或文件路径");
             };
             match crate::dict_paths::validate_input_path(&raw, user_data_dir) {
-                Ok(path) => match librime::import_user_dict(&dict, &path.to_string_lossy()) {
+                Ok(path) => match xime_rime::import_user_dict(&dict, &path.to_string_lossy()) {
                     Ok(count) => IpcResponse {
                         dict_response: Some(winxime_ipc::DictResponse {
                             count,
@@ -1252,26 +1256,26 @@ fn dict_error(session_id: u32, reason: impl Into<String>) -> IpcResponse {
     }
 }
 
-/// librime 词典操作失败 → 用户可读文案（发生了什么 / 为什么 / 下一步）。
+/// 词典操作失败 → 用户可读文案（发生了什么 / 为什么 / 下一步）。
 ///
-/// 此前直接 `{e:?}` 把枚举名打给用户（实测出现「导出用户词典失败：ExportUserDict」）；
-/// 现在 `why` 用人话说原因，末尾附 Display 原文供排查。
-fn dict_op_reason(op: &str, e: librime::error::Error) -> String {
-    let why = match &e {
-        librime::error::Error::ApiNotInitialized => "输入法引擎尚未初始化完成",
-        librime::error::Error::FunctionNotAvailable(name) => {
-            return format!("{op}：当前 librime 版本未提供该功能（{name}）。请升级输入法后再试。");
-        }
-        librime::error::Error::ExportUserDict
-        | librime::error::Error::BackupUserDict
-        | librime::error::Error::RestoreUserDict
-        | librime::error::Error::ImportUserDict => "引擎执行词库读写失败，词库可能正被占用或文件无法写入",
-        librime::error::Error::InvalidUtf8 | librime::error::Error::NulByte(_) => {
-            return format!("{op}：词典名或路径含无法处理的字符。请重命名后重试。（{e}）");
-        }
-        _ => "引擎返回失败",
-    };
-    format!("{op}：{why}。请停止输入后重试；若反复出现，请重启输入法后再试。（{e}）")
+/// 引擎后端按 feature 二选一（`D-029`），两套后端的错误枚举不同，所以这里只约束
+/// `Debug`，用错误原文里的关键字区分「未初始化 / 功能缺失 / 编码问题 / 读写失败」。
+/// 此前直接 `{e:?}` 把枚举名打给用户（实测出现「导出用户词典失败：ExportUserDict」）。
+fn dict_op_reason(op: &str, e: impl std::fmt::Debug) -> String {
+    let raw = format!("{e:?}");
+    let lower = raw.to_lowercase();
+    if lower.contains("apinotinitialized") || lower.contains("api not initialized") {
+        return format!("{op}：输入法引擎尚未初始化完成。请等输入法就绪后重试。（{raw}）");
+    }
+    if lower.contains("functionnotavailable") || lower.contains("not available") {
+        return format!("{op}：当前引擎版本没有提供这个功能。请升级输入法后再试。（{raw}）");
+    }
+    if lower.contains("invalidutf") || lower.contains("nulbyte") {
+        return format!("{op}：词典名或路径含无法处理的字符。请重命名后重试。（{raw}）");
+    }
+    format!(
+        "{op}：引擎执行词库读写失败，词库可能正被占用或文件无法写入。请停止输入后重试；若反复出现，请重启输入法后再试。（{raw}）"
+    )
 }
 
 fn process_request(
@@ -1603,9 +1607,9 @@ fn process_request(
             tracing::info!("SyncUserData requested");
             // 对齐 weasel Configurator::SyncUserData：sync_user_data 内部走
             // 维护线程，join 等待其完成后再应答（导出 + 合并双向完成）。
-            let success = librime::sync_user_data().is_ok();
+            let success = xime_rime::sync_user_data().is_ok();
             if success {
-                librime::join_maintenance_thread();
+                xime_rime::join_maintenance_thread();
             } else {
                 tracing::error!("用户资料同步失败");
             }
@@ -1916,7 +1920,7 @@ fn handle_paste_trigger(
     session_id: u32,
     modifiers: i32,
 ) -> IpcResponse {
-    let released = modifiers & librime::K_RELEASE_MASK as i32 != 0;
+    let released = modifiers & xime_rime::key::K_RELEASE_MASK as i32 != 0;
     // 面板上屏/候选点选会替换掉当前组词串：计算器缓冲若还开着，必须先退。
     crate::calculator::reset("paste trigger");
 
@@ -2156,5 +2160,4 @@ mod tests {
         );
     }
 }
-
 

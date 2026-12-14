@@ -9,9 +9,11 @@ license.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-xime-config.workspace = true
+xime-config = { workspace = true, default-features = false }
+# 只用 `xime_rime::key`（后端无关的键码表，纯 Rust）。这里 `default-features = false`：
+# 引擎后端由本 crate 的 `librime` / `libxime` 两个 feature 二选一转发（D-029）。
+xime-rime = { workspace = true, default-features = false }
 winxime-ipc.workspace = true
-librime.workspace = true
 tracing = "0.1"
 chrono = "0.4"
 windows-core = "0.62.2"
@@ -26,3 +28,10 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 winreg = "0.52"
+
+[features]
+# 与 `xime-rime` 保持同一套二选一（构建矩阵见 D-029）：
+#   CPU/CUDA × librime/libxime
+default = ["librime"]
+librime = ["xime-rime/librime", "xime-config/librime"]
+libxime = ["xime-rime/libxime", "xime-config/libxime"]
