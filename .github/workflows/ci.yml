@@ -49,8 +49,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # 不加 `--quiet`：CI 日志就是证据，编译进度与 warning 都要留在里面
+      # （本地开发才按 AGENTS.md 用 `cargo build --quiet` 图省事）。
       - name: Build release
-        run: cargo build --release --quiet
+        run: cargo build --release
 
       - name: Detect version
         id: version
@@ -217,12 +219,12 @@ jobs:
           key: libxime
 
       - name: Build release (libxime)
-        run: cargo build --release --quiet --no-default-features --features "winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
+        run: cargo build --release --no-default-features --features "winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
 
       # 测试也要按 libxime 编一遍：`vk_to_xk` 这类只在测试里出现的调用，默认线发现不了
       # （本轮就踩到过 `xime_rime::vk_to_xk` 少了 `key::`，只有 test 目标报错）。
       - name: Test (libxime)
-        run: cargo test --workspace --quiet --no-default-features --features "winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
+        run: cargo test --workspace --no-default-features --features "winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
 
       # 回归防线：任何一处又把 `librime::` 直接引回来、或者 feature 转发漏了，
       # 这里会立刻失败——否则「libxime 版」会悄悄把 C++ 引擎一起编进去。
