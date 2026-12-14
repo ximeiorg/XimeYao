@@ -34,7 +34,14 @@ const GUID_LBI_INPUTMODE: GUID = GUID::from_u128(0x5D5D8287_5B53_4DAA_B44C_52EB4
 struct IpcState {
     client: Option<IpcClient>,
     session_id: u32,
+    /// 上次确认连不上引擎的时刻。引擎不在时 `IpcClient::connect()` 会挂在 CreateFile 上
+    /// 最长 `CONNECT_TIMEOUT`（1 秒），按键路径不能每键都付这个代价，所以这里记一笔、
+    /// 退避几秒再试（`D-028`）。
+    down_since: Option<std::time::Instant>,
 }
+
+/// 连不上引擎后的退避窗口：这段时间内按键直接交还宿主，不再尝试连接。
+const IPC_DOWN_BACKOFF: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub struct IpcClientHandle {
     state: Arc<std::sync::Mutex<IpcState>>,
@@ -51,6 +58,7 @@ impl IpcClientHandle {
             state: Arc::new(std::sync::Mutex::new(IpcState {
                 client: Some(client),
                 session_id: 0,
+                down_since: None,
             })),
         })
     }
@@ -60,6 +68,7 @@ impl IpcClientHandle {
             state: Arc::new(std::sync::Mutex::new(IpcState {
                 client: None,
                 session_id: 0,
+                down_since: None,
             })),
         }
     }
@@ -81,10 +90,31 @@ impl IpcClientHandle {
             return Ok(());
         }
         trace!("  -> calling IpcClient::connect()");
-        let client = IpcClient::connect()?;
+        let client = match IpcClient::connect() {
+            Ok(client) => client,
+            Err(e) => {
+                // 记下失败时刻：后续按键在退避窗口内不再阻塞尝试（见 IPC_DOWN_BACKOFF）。
+                guard.down_since = Some(std::time::Instant::now());
+                return Err(e);
+            }
+        };
         trace!("  -> IpcClient::connect() succeeded");
+        guard.down_since = None;
         guard.client = Some(client);
         Ok(())
+    }
+
+    /// 最近是否刚确认「引擎不在」（退避窗口内）。
+    pub fn is_recently_down(&self) -> bool {
+        let down = |st: &IpcState| {
+            st.down_since
+                .is_some_and(|at| at.elapsed() < IPC_DOWN_BACKOFF)
+        };
+        match self.state.try_lock() {
+            Ok(g) => down(&g),
+            Err(std::sync::TryLockError::Poisoned(e)) => down(&e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => false,
+        }
     }
 
     pub fn disconnect(&self) {
@@ -1105,12 +1135,24 @@ impl XimeTextService_Impl {
             }
         } else {
             if !self.ipc.is_connected() {
+                // 引擎不在时 `IpcClient::connect()` 会挂在 CreateFile 上最长 1 秒（见
+                // winxime-ipc 的 CONNECT_TIMEOUT）。按键路径不能每键都付这个代价：
+                // 恢复在飞 / 刚确认连不上，就直接把这个键交还宿主（`D-028`）。
+                if crate::server_launcher::is_recovering() || self.ipc.is_recently_down() {
+                    trace!("  -> 引擎恢复中或刚确认不在：按键直接交还宿主，不阻塞");
+                    return false;
+                }
                 trace!("  -> IPC not connected, attempting reconnect...");
                 if self.ipc.connect().is_ok() {
                     self.ipc.start_session();
                     trace!("  -> Reconnected!");
                 } else {
-                    trace!("  -> Reconnect failed");
+                    trace!("  -> Reconnect failed：尝试在后台拉起引擎");
+                    if crate::server_launcher::kick_recovery() {
+                        info!(
+                            "引擎（winxime-server）没在运行，已开始后台拉起；本键交还宿主，引擎就绪后中文输入自动恢复"
+                        );
+                    }
                     return false;
                 }
             }
@@ -1611,6 +1653,13 @@ impl XimeTextService {
         if connected {
             return Ok(());
         }
+        // 引擎正在后台拉起、或刚确认不在：不要在每个宿主激活时各阻塞 1 秒（`D-028`）。
+        if crate::server_launcher::is_recovering() || self.ipc.is_recently_down() {
+            trace!("ensure_ipc: 引擎恢复中或刚确认不在，跳过本次连接尝试");
+            return Err(winxime_ipc::IpcError::ConnectionFailed(
+                "engine recovering".to_string(),
+            ));
+        }
         trace!("ensure_ipc: attempting connect...");
         match self.ipc.connect() {
             Ok(()) => {
@@ -1659,7 +1708,13 @@ impl XimeTextService_Impl {
             Ok(()) => {
                 trace!("IPC connected successfully");
             }
-            Err(e) => trace!("IPC connection failed: {:?}", e),
+            Err(e) => {
+                trace!("IPC connection failed: {:?}", e);
+                // 焦点刚落到一个连不上引擎的宿主：用户还没按键，后台先把引擎拉起来（`D-028`）。
+                if crate::server_launcher::kick_recovery() {
+                    info!("引擎（winxime-server）没在运行，已在后台尝试拉起：就绪后中文输入自动恢复");
+                }
+            }
         }
 
         if let Some(thread_mgr) = ptim {

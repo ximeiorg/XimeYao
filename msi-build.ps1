@@ -1,4 +1,4 @@
-# MSI build script
+﻿# MSI build script
 #
 # 用法：
 #   .\msi-build.ps1                  # CPU 包（默认，target\release）
@@ -47,18 +47,30 @@ if (-not (Test-Path (Join-Path $luaPlugin "CMakeLists.txt"))) {
 # CUDA 包：定位 sherpa-onnx 的 CUDA 版运行库目录（build.rs 会从这里取 DLL），
 # 并把 cargo 目标目录切到 CUDA 专用目录（与 CPU 包产物隔离，不能混）。
 #
-# 目标根目录不写死：本机把 `[build] target-dir` 放在全局 ~/.cargo/config.toml（所有仓库
-# 共用一个目录），脚本问 cargo 要实际路径；没有全局配置时（CI）自然是仓库内 target\。
-$cargoManifest = Join-Path $PSScriptRoot 'Cargo.toml'
-# --frozen：只是读目标目录，不该顺手把 Cargo.lock 的 git source 改写成 path（带 [patch] 时会）。
-$cargoMeta = & cargo metadata --no-deps --frozen --format-version 1 --manifest-path $cargoManifest 2>$null
-if ($LASTEXITCODE -ne 0) {
-    # 锁文件与清单不同步时 --frozen 会拒绝；退回普通模式，宁可脏锁也要拿到正确路径。
-    $cargoMeta = & cargo metadata --no-deps --format-version 1 --manifest-path $cargoManifest 2>$null
+# 目标根目录不写死、也不问 `cargo metadata`（那是另一个进程，提权后环境未必一致，
+# 实测出现过"构建写进 D:\cargo-target、脚本却去仓库内 target\ 找产物"的错位）。
+# 直接读同一份权威配置：CARGO_TARGET_DIR → ~/.cargo/config.toml 的 [build] target-dir
+# → 仓库内 target\（CI 走这条）。
+$cargoExe = (Get-Command cargo -ErrorAction SilentlyContinue).Source
+if (-not $cargoExe) {
+    foreach ($cand in @("$env:USERPROFILE\.cargo\bin\cargo.exe", "$env:CARGO_HOME\bin\cargo.exe")) {
+        if ($cand -and (Test-Path $cand)) { $cargoExe = $cand; break }
+    }
 }
 $cargoTarget = $null
-if ($LASTEXITCODE -eq 0 -and $cargoMeta) {
-    try { $cargoTarget = (($cargoMeta -join "`n") | ConvertFrom-Json).target_directory } catch { }
+if ($env:CARGO_TARGET_DIR) {
+    $cargoTarget = $env:CARGO_TARGET_DIR
+} else {
+    $configs = @()
+    if ($env:CARGO_HOME) { $configs += (Join-Path $env:CARGO_HOME 'config.toml') }
+    if ($env:USERPROFILE) { $configs += (Join-Path $env:USERPROFILE '.cargo\config.toml') }
+    if ($env:HOME) { $configs += (Join-Path $env:HOME '.cargo\config.toml') }
+    foreach ($cfg in ($configs | Select-Object -Unique)) {
+        if (-not (Test-Path $cfg)) { continue }
+        $hit = Select-String -Path $cfg -Pattern '^\s*target-dir\s*=\s*"([^"]+)"' -ErrorAction SilentlyContinue |
+            Select-Object -Last 1
+        if ($hit) { $cargoTarget = $hit.Matches[0].Groups[1].Value -replace '\\\\', '\'; break }
+    }
 }
 if (-not $cargoTarget) { $cargoTarget = Join-Path $PSScriptRoot 'target' }
 $wixDir = Join-Path $cargoTarget 'wix'
@@ -113,14 +125,36 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-# 1.5. Copy rime.dll from libximecore git dep to $TargetDir
+# 1.5. 复制 rime.dll（librime-sys2 编译 librime 后产出的 DLL）
+# 路径只能算：`$librimeRoot` 这个变量从没定义过，Join-Path 收 $null 直接抛
+# ParameterArgumentValidationError，MSI 打包在这里就断了（且以前只会在
+# 后面 light 时才暴露出"包里没 rime.dll"）。与 ci.yml 用同一套推导：
+#   cargo metadata → 包 librime-sys2 的 manifest_path → 上溯三级 = 上游仓根
+#   → <仓根>\librime\dist\lib\rime.dll
 Write-Host "Step 1.5: Copying rime.dll..." -ForegroundColor Yellow
-$rimeDll = Join-Path $librimeRoot "dist\lib\rime.dll"
-if (Test-Path $rimeDll) {
+$rimeDll = $null
+if ($cargoExe) {
+    $metaJson = & $cargoExe metadata --format-version 1 2>$null
+    if ($LASTEXITCODE -eq 0 -and $metaJson) {
+        try {
+            $pkgs = (($metaJson -join "`n") | ConvertFrom-Json).packages
+            $sys2 = $pkgs | Where-Object { $_.name -eq 'librime-sys2' } | Select-Object -First 1
+            if ($sys2) {
+                $upstreamRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $sys2.manifest_path))
+                $rimeDll = Join-Path $upstreamRoot 'librime\dist\lib\rime.dll'
+            }
+        } catch {
+            Write-Host "  解析 cargo metadata 失败：$($_.Exception.Message)" -ForegroundColor Yellow
+        }
+    }
+}
+if ($rimeDll -and (Test-Path $rimeDll)) {
     Copy-Item $rimeDll "$TargetDir\rime.dll" -Force
-    Write-Host "  rime.dll copied"
+    Write-Host "  rime.dll copied from $rimeDll"
 } else {
-    Write-Warning "rime.dll not found at $rimeDll"
+    Write-Host "ERROR: 找不到 rime.dll（推理路径：$rimeDll）。" -ForegroundColor Red
+    Write-Host "       它由 librime-sys2 的构建脚本编译 librime 产生；先确认 cargo build 成功。" -ForegroundColor Yellow
+    exit 1
 }
 
 # 2. 不再分发 librime 自带 minimal 示例（cangjie5 / luna_pinyin / essay.txt
@@ -133,7 +167,19 @@ if (Test-Path "$TargetDir\user-data") {
     Remove-Item "$TargetDir\user-data" -Recurse -Force
 }
 
-$files = Get-ChildItem -Path "rime-wubi" -Recurse -File | Where-Object {
+# rime-wubi 方案文件：构建时下载（不再用 submodule），见 scripts/fetch-rime-wubi.ps1
+$rimeWubiDir = Join-Path $PSScriptRoot 'rime-wubi'
+if (-not (Test-Path (Join-Path $rimeWubiDir 'default.yaml'))) {
+    Write-Host "  rime-wubi 不在位，先下载（固定提交）" -ForegroundColor DarkGray
+    # 独立进程调用：脚本里的 exit N 不会连带结束本脚本。
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts\fetch-rime-wubi.ps1') -RepoRoot $PSScriptRoot
+    if (-not (Test-Path (Join-Path $rimeWubiDir 'default.yaml'))) {
+        Write-Host "ERROR: rime-wubi 下载失败（exit=$LASTEXITCODE），无法打包方案文件。" -ForegroundColor Red
+        exit 1
+    }
+}
+
+$files = Get-ChildItem -Path $rimeWubiDir -Recurse -File | Where-Object {
     $dir = $_.DirectoryName
     $name = $_.Name
     -not ($dir -like "*\.git*") -and
@@ -141,6 +187,7 @@ $files = Get-ChildItem -Path "rime-wubi" -Recurse -File | Where-Object {
     -not ($dir -like "*imgs*") -and
     -not ($name -like "*.md") -and
     -not ($name -like ".gitignore") -and
+    -not ($name -like ".fetched-commit") -and
     -not ($name -like "macOS-*") -and
     -not ($name -like "*.command") -and
     -not ($name -like "LICENSE") -and
@@ -149,7 +196,7 @@ $files = Get-ChildItem -Path "rime-wubi" -Recurse -File | Where-Object {
 }
 
 foreach ($file in $files) {
-    $relativePath = $file.FullName.Substring($PWD.Path.Length + "rime-wubi".Length + 2)
+    $relativePath = $file.FullName.Substring($rimeWubiDir.Length + 1)
     $destPath = "$TargetDir\user-data\$relativePath"
     $destDir = Split-Path -Parent $destPath
     if (-not (Test-Path $destDir)) {

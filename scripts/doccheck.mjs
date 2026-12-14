@@ -173,6 +173,27 @@ for (const file of verifyDateFiles()) {
   }
 }
 
+// 11. 所有 .ps1 必须是 UTF-8 带 BOM
+// Windows PowerShell 5.1 对无 BOM 的脚本按 ANSI 解码，中文注释会打散字符串、
+// 直接报 `Unexpected token '"` —— 脚本连解析都过不去（见 RULES.md §5）。
+function walkPs1(dir, out = []) {
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    // 跳过 .git / .kilo 等工作树与工具目录：那里是别的分支的副本，不归本仓管。
+    if (ent.name.startsWith('.')) continue;
+    if (ent.name === 'node_modules' || ent.name === 'target') continue;
+    const full = join(dir, ent.name);
+    if (ent.isDirectory()) walkPs1(full, out);
+    else if (ent.name.toLowerCase().endsWith('.ps1')) out.push(full);
+  }
+  return out;
+}
+for (const abs of walkPs1(ROOT)) {
+  const buf = readFileSync(abs);
+  if (!(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf)) {
+    fail(abs.slice(ROOT.length + 1), '缺少 UTF-8 BOM（PowerShell 5.1 会按 ANSI 读，解析失败）');
+  }
+}
+
 if (problems.length === 0) {
   console.log('doccheck: 通过');
   process.exit(0);
