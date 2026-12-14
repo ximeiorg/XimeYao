@@ -1,4 +1,9 @@
 fn main() {
+    // winres 只读文件、不会替我们声明依赖：不写这两行，换图标后 cargo 认为构建脚本
+    // 没变，直接复用旧 exe，图标继续是上一版（排查时极易误判成"没生效"）。
+    println!("cargo:rerun-if-changed=../../resources/icon.ico");
+    println!("cargo:rerun-if-changed=build.rs");
+
     #[cfg(windows)]
     {
         let mut res = winres::WindowsResource::new();

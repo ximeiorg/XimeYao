@@ -28,16 +28,16 @@ repository = "https://github.com/ximeiorg/XimeYao"
 # 当前固定的 rev 对应：xime-rime 合并 macOS 实现后、xime-ipc 删除、xime-speech
 # 早已移除、语音内核统一到 candle（xime-infer + xime-speech-service）。
 # 本地开发时仍可用 .cargo/config.toml 的 [patch] 覆盖成工作副本。
-librime = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "librime" }
-librime-sys2 = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "librime-sys2" }
-xime-config = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-config" }
-xime-rime = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-rime" }
-xime-setup-lib = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-setup-lib" }
-xime-plugin = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-plugin" }
+librime = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "0cf9d760f606956a8661ad858dd1cd7d6ac04a16", package = "librime" }
+librime-sys2 = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "0cf9d760f606956a8661ad858dd1cd7d6ac04a16", package = "librime-sys2" }
+xime-config = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "0cf9d760f606956a8661ad858dd1cd7d6ac04a16", package = "xime-config" }
+xime-rime = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "0cf9d760f606956a8661ad858dd1cd7d6ac04a16", package = "xime-rime" }
+xime-setup-lib = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "0cf9d760f606956a8661ad858dd1cd7d6ac04a16", package = "xime-setup-lib" }
+xime-plugin = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "0cf9d760f606956a8661ad858dd1cd7d6ac04a16", package = "xime-plugin" }
 
 # 本地语音推理内核（candle）：与 macOS 同一套（见 winxime-speech）。
-xime-infer = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-infer" }
-xime-speech-service = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "a4bf08a55365a29d63d7c051372c36f23b3c0133", package = "xime-speech-service" }
+xime-infer = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "0cf9d760f606956a8661ad858dd1cd7d6ac04a16", package = "xime-infer" }
+xime-speech-service = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "0cf9d760f606956a8661ad858dd1cd7d6ac04a16", package = "xime-speech-service" }
 
 # libximep2p — 局域网直连传输层（剪贴板同步用），rev 与 xime-setup 的 pair-page 一致。
 xime-p2p = { git = "https://github.com/ximeiorg/libximep2p.git", rev = "ca07a02c73edcb56fefb4aaf7eda45d6c720a24f" }

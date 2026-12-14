@@ -3,6 +3,36 @@
 > 2026-11-09 起启用 `D-nnn` 编号与固定字段（写法见 `WORKFLOW.md §6`）；新条目写在下方、按编号从新到旧。
 > 此前的日期标题条目保持原样、不溯改编号；引用旧条目用日期加标题。
 
+## D-024 托盘图标改用「中 / 英」单字形 + 品牌色，并出多尺寸帧
+
+- 日期：2026-12-12
+- 状态：生效
+- 背景：`D-023` 换应用图标时没动托盘，因为 #38 给的托盘素材是 macOS 模板图（单色、靠系统模板机制反色、**不带中/英状态**），16px 下「曜」字形糊成一团。旧托盘是 `zh/en × dark/light` 四个 `.ico`，每个只有**一帧 32px**（靠系统缩放），125%/150% DPI 下发虚，且英文态是「EN」两个字母——16px 下挤成一团白块。
+- 决策：① 状态字形从「中 / EN」改成 **「中 / 英」**（同为 CJK 单字，同一字族同一光学尺寸）；② 颜色承担状态 + 品牌：中文 = `#FFC53D`（深色任务栏）/ `#BF6A00`（浅色任务栏，保证对比度），英文 = `#E4E4E7` / `#3F3F46`；③ 每个 `.ico` 出 **6 帧 16/20/24/32/40/48**（32bpp DIB），替换原来的单帧 32px。
+- 理由：托盘图标的唯一硬指标是「一眼看出当前是中还是英」，在 16px 下这是极小画布，任何带笔画的 CJK 字都比两个拉丁字母更容易辨认（微软拼音托盘也是 中/英）。用颜色同时表达状态与品牌，不必再加底板或徽标，视觉上也与新的琥珀主色一致。
+- 影响与代价：四个 `.ico` 从 4,286 B 变成 26,054 B（多帧的代价）；`tray.rs` 用 `include_bytes!` 嵌入，改图必须重新编译（`cargo build` 会因文件变化自动重编）。
+- 遗留：实机效果待用户看（任务栏 100%/125%/150% 缩放、深/浅主题切换时是否都清楚）；#38 的托盘模板素材本轮未采用，留在 issue 里备查。
+
+## D-023 换用「曜」新版图标（远程 #38「icon 第一版」），托盘暂不动
+
+- 日期：2026-12-12
+- 状态：生效（载体全部接好；托盘图标保持原样，见「遗留」）
+- 背景：远程 #38（作者本人）挂了 `yao-icons.zip`：`yao-icon.svg`（1024 主图）、`favicon.ico`（16/32/48/64 原生帧）、`icon-16/64/256/1024.png`、`tray-template*.png` + `yao-tray.svg`（macOS 模板图，单色）、`color-options/` 五套配色备选（current/旧版 琥珀 `#FFC53D`、a 亮金、b 珊瑚橙、c 天蓝、d 玫瑰粉）。目的明确写着「为了和其他版本区分」。
+- 决策：① 采用 **`current`（旧版 琥珀 `#FFC53D`）**——与 `a` 同色，即包内主图本身；② `resources/icon.ico` 重做成 **8 帧**（256/128/64/48/40/32/24/16）：16/32/48/64 直接用设计师给的 `favicon.ico` 原生帧（像素级手调过），24/40/128/256 由 1024 主图高质量缩放生成；**256 帧用 DIB 而不是 PNG 压缩**；③ MSIX 三个 logo 由 1024 主图重生成（四周内缩 6% 透明边）；④ `resources/icon_dark.svg` 换成 `yao-icon.svg`（矢量源）；⑤ `crates/winxime-setup/build.rs` 补 `cargo:rerun-if-changed`——之前换图标后 cargo 认定构建脚本没变、直接复用旧 exe，图标「改了不生效」且毫无提示。
+- 理由：图标只有一份真正的出口（`resources/icon.ico`），它同时被 setup.exe 资源、MSI 的 `ARPPRODUCTICON`、安装后的 `icon.ico`、TSF `-copy-and-register` 四处引用，所以换一处就全部生效，不需要改任何 Rust 代码。帧格式选 DIB 是因为实测 `System.Drawing.Icon` 对 PNG 压缩的 256 帧会静默回落到 64（`LookupIconId` 的限制），DIB 帧全程没有这个坑；代价只是文件大一点（379 KB，旧版 367 KB）。
+- 影响与代价：`icon.ico` 367 KB → 379 KB；exe 必须**重新构建**才换图标（`build.rs` 已声明依赖，之后改图标会自动触发重编）；MSIX 三个 PNG 重新生成（44/150/50）。
+- 遗留：① **托盘图标已按 `D-024` 换掉**（中/英 单字形 + 品牌色 + 6 帧多尺寸），不再沿用旧的「中/EN」单帧 32px；② 配色备选 a–e 里若最终选别的颜色，只需替换 `icon-1024.png` 重跑本次的生成步骤；③ 实机未验（我只确认了 exe/MSIX 资源里是新图，Explorer、任务栏、开始菜单的显示效果要你重建后看）。
+
+## D-022 依赖 rev 升到上游 main 之前，先补上游的 Windows 编译缺口（PR #13）
+
+- 日期：2026-12-12
+- 状态：生效
+- 背景：`libimedesktop` 的 `main` 已到 `698b9a5`（比 `a4bf08a` 多 12 个提交：`xime-rime` 的 `Drop` 不再 finalize、`rime_init_with` 支持指定日志目录、部署成功后自动重启输入法、「恢复默认方案」改成显式按钮、`xime-config` 改为依赖 `xime-rime` 并引入 librime/libxime 双后端 feature 等）。但**这个 rev 在 Windows 上根本编不过**：`2fb5d89` 给 `xime-rime` 新增的 `src/key.rs` 在 `#[cfg(target_os = "windows")]` 下调用 `GetAsyncKeyState` / `GetKeyState`，而 `crates/xime-rime/Cargo.toml` 从未声明 `windows` 依赖——上游在 macOS 开发、`xime-rime` 又不在 `default-members` 里，这段 cfg 永远不生效，所以一直没暴露。
+- 决策：**不在宿主里绕**（在 `winxime-tsf` 里加 `windows` 是无效的：缺的是 `xime-rime` 自己那份依赖），去上游补一行 target-gated 依赖并提 PR（`ximeiorg/libimedesktop#13`，提交 `0cf9d76`，feature 集合与 `crates/librime` 里同一段 key 映射代码完全一致）。本仓 8 个依赖 rev 暂时钉到**修复提交** `0cf9d760f606956a8661ad858dd1cd7d6ac04a16`，等 PR 合并后再改钉 `main` 上的合并提交。
+- 理由：钉一个"Windows 编不过"的 rev 等于把升级变成坏账；而修复只有一行，属于上游的真实缺陷（Windows 端整条链被它卡住），修在上游能让所有 Windows 宿主受益，也不会让本仓的 `[patch]` 从"本地联调"变成"长期携带私有补丁"。
+- 影响与代价：`Cargo.lock` 只动 9 行 `source`（门址 + rev）与 3 行依赖边（`xime-config` 的 `librime`→`xime-rime`、`xime-rime` 新增 `thiserror` / `windows`），没有别的版本漂移；`winxime-tsf` / `winxime-server` / `winxime-setup` 源码零改动（上一轮补的 `data_dir_name` 已经覆盖了这次的字段变化）。
+- 遗留：`ximeiorg/libimedesktop#13` 待合并；本地克隆当前停在分支 `fix/xime-rime-windows-key-deps`（`0cf9d76`），与 `[patch]` 指向同一个提交。PR 合并后要做两件事：① rev 改成合并提交；② 克隆 `git checkout` 到同一个合并提交，否则 `[patch]` 会让本地编的和 CI 编的不是同一份代码（见 `D-018` 的 key 逐字一致约束）。
+
 ## D-021 适配上游新增的 `AppMetadata::data_dir_name`（填 `"Xime"`，不跟上游默认值）
 
 - 日期：2026-12-12
