@@ -198,6 +198,58 @@ jobs:
           name: MSIX Package
           path: target/wix/ximeyao-*.msix
 
+  # 纯 Rust 引擎（libxime）版本（`D-029`）。四条构建线里 CI 只跑这两条 CPU 线之一：
+  # CUDA 线要 CUDA 工具链，不在托管 runner 上跑。用**独立目标目录**，否则会把上面
+  # 打安装包用的 librime 版产物覆盖掉（同名 exe/dll）。
+  libxime:
+    name: Build (libxime engine)
+    runs-on: windows-2022
+    env:
+      CARGO_TARGET_DIR: target-libxime
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: libxime
+
+      - name: Build release (libxime)
+        run: cargo build --release --quiet --no-default-features --features "winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
+
+      # 测试也要按 libxime 编一遍：`vk_to_xk` 这类只在测试里出现的调用，默认线发现不了
+      # （本轮就踩到过 `xime_rime::vk_to_xk` 少了 `key::`，只有 test 目标报错）。
+      - name: Test (libxime)
+        run: cargo test --workspace --quiet --no-default-features --features "winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
+
+      # 回归防线：任何一处又把 `librime::` 直接引回来、或者 feature 转发漏了，
+      # 这里会立刻失败——否则「libxime 版」会悄悄把 C++ 引擎一起编进去。
+      - name: Assert C++ engine absent
+        shell: pwsh
+        run: |
+          $out = cargo tree -p winxime-server --no-default-features --features winxime-server/libxime -e features -i librime 2>&1
+          if ($LASTEXITCODE -eq 0) {
+            Write-Error "librime 仍在 libxime 依赖图里（feature 穿透漏了）：$out"
+            exit 1
+          }
+          if (Test-Path "target-libxime\release\rime.dll") {
+            Write-Error "libxime 产物里出现了 rime.dll"
+            exit 1
+          }
+          Write-Host "OK: libxime 产物不含 C++ 引擎"
+
+      - name: Upload libxime build
+        uses: actions/upload-artifact@v4
+        with:
+          name: libxime-binaries
+          path: |
+            target-libxime/release/winxime-server.exe
+            target-libxime/release/winxime_tsf.dll
+            target-libxime/release/winxime-setup.exe
+            target-libxime/release/winxime-tsf-register.exe
+
   docs:
     name: Docs
     runs-on: ubuntu-latest

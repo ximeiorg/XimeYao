@@ -1,4 +1,6 @@
-use librime::{get_key_modifiers, K_ALT_MASK, K_CONTROL_MASK, K_SHIFT_MASK};
+// 键码/修饰位走后端无关的 `xime_rime::key`（libxime 与 librime 共用同一份表，
+// 见 D-029）：TSF 不该因为用哪个引擎而链接 C++ librime。
+use xime_rime::key::{get_key_modifiers, K_ALT_MASK, K_CONTROL_MASK, K_SHIFT_MASK};
 use std::sync::Arc;
 use tracing::{debug, info, trace};
 use windows::Win32::Foundation::*;
@@ -1553,7 +1555,7 @@ fn should_send_to_rime(vk: u16) -> bool {
     if vk == 0x87 {
         return true;
     }
-    let xk = librime::vk_to_xk(vk);
+    let xk = xime_rime::key::vk_to_xk(vk);
     if xk != vk as i32 {
         return true;
     }
@@ -1577,7 +1579,7 @@ fn vk_to_xk_with_shift(vk: u16, shift: bool) -> i32 {    // F24 是内部「上�
             return shifted;
         }
     }
-    librime::vk_to_xk(vk)
+    xime_rime::key::vk_to_xk(vk)
 }
 
 /// 当前进程（= 宿主应用）的可执行文件名，只给日志用。
@@ -2243,7 +2245,7 @@ mod tests {
             0x6C,    // VK_SEPARATOR → 'l'
         ];
         for vk in colliding {
-            let xk = librime::vk_to_xk(vk);
+    let xk = xime_rime::key::vk_to_xk(vk);
             assert_eq!(xk, vk as i32, "VK {vk:#04x} 应仍是无映射回退");
             assert!(
                 (0x20..=0x7E).contains(&xk),
@@ -2282,7 +2284,7 @@ mod tests {
             if !should_send_to_rime(vk) {
                 continue;
             }
-            let xk = librime::vk_to_xk(vk);
+    let xk = xime_rime::key::vk_to_xk(vk);
             assert!(
                 xk != vk as i32 || matches!(vk, 0x20 | 0x30..=0x39) || vk == 0x87,
                 "VK {vk:#04x} 被送进 rime，但 librime 对它只会原值回退"

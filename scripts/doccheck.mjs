@@ -21,7 +21,7 @@ const LIMITS = {
   'TEAM.md': 90,
   'PROGRESS.md': 150,
 };
-const TABLE_FILES = [...RULE_FILES, 'PROGRESS.md', 'docs/verify/README.md'];
+const TABLE_FILES = [...RULE_FILES, 'PROGRESS.md'];
 
 // 1. 规则文件与 PROGRESS 的行数上限
 for (const [file, cap] of Object.entries(LIMITS)) {
@@ -141,11 +141,6 @@ checkBareSection('PROGRESS.md', progLines);
 dEntries.forEach((e) => checkBareSection('DECISIONS.md', e.block));
 
 // 8. 相对链接目标必须存在
-const verifyDateFiles = () =>
-  readdirSync(join(ROOT, 'docs/verify'))
-    .filter((f) => /^\d{4}-\d{2}-\d{2}-.*\.md$/.test(f))
-    .map((f) => `docs/verify/${f}`);
-
 function checkLinks(file) {
   const text = readText(file);
   for (const m of text.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
@@ -157,7 +152,7 @@ function checkLinks(file) {
     if (!existsSync(abs)) fail(file, `链接目标不存在：${m[1]}`);
   }
 }
-[...RULE_FILES, 'PROGRESS.md', 'DECISIONS.md', 'docs/verify/README.md', ...verifyDateFiles()].forEach(checkLinks);
+[...RULE_FILES, 'PROGRESS.md', 'DECISIONS.md'].forEach(checkLinks);
 
 // 9. RULES 单条 ≤200 字
 readText('RULES.md').split('\n').forEach((line, i) => {
@@ -166,14 +161,7 @@ readText('RULES.md').split('\n').forEach((line, i) => {
   }
 });
 
-// 10. 验证档案必须有四列表头
-for (const file of verifyDateFiles()) {
-  if (!readText(file).includes('| 平台 | 命令或步骤 | 实际输出 | 覆盖范围 |')) {
-    fail(file, '缺少证据四列表头');
-  }
-}
-
-// 11. 所有 .ps1 必须是 UTF-8 带 BOM
+// 10. 所有 .ps1 必须是 UTF-8 带 BOM
 // Windows PowerShell 5.1 对无 BOM 的脚本按 ANSI 解码，中文注释会打散字符串、
 // 直接报 `Unexpected token '"` —— 脚本连解析都过不去（见 RULES.md §5）。
 function walkPs1(dir, out = []) {

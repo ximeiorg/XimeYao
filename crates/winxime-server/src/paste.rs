@@ -26,7 +26,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 /// 万一宿主没接住（前台应用不是 TSF 应用）漏给应用，F24 也没有任何副作用。
 pub const VK_PASTE_TRIGGER: u16 = 0x87;
 
-/// `librime::vk_to_xk(VK_F24)`：0x87 不在 librime 的映射表里，原样返回，
+/// `xime_rime::key::vk_to_xk(VK_F24)`：0x87 不在 librime 的映射表里，原样返回，
 /// 所以 server 收到的是 keycode == 0x87。
 pub const XK_PASTE_TRIGGER: i32 = 0x87;
 
@@ -181,7 +181,7 @@ pub fn inject_key(keysym: i32, modifiers: i32) -> bool {
         }
     };
 
-    let shift_physically_down = modifiers & librime::K_SHIFT_MASK as i32 != 0;
+    let shift_physically_down = modifiers & xime_rime::key::K_SHIFT_MASK as i32 != 0;
     let inject_shift = needs_shift && !shift_physically_down;
     let mut inputs: Vec<INPUT> = Vec::with_capacity(4);
     if inject_shift {
@@ -257,7 +257,7 @@ mod tests {
     /// 触发键的 keycode 必须和宿主 `vk_to_xk` 的换算结果一致，否则 server 认不出来。
     #[test]
     fn trigger_keycode_matches_host_conversion() {
-        assert_eq!(librime::vk_to_xk(VK_PASTE_TRIGGER), XK_PASTE_TRIGGER);
+        assert_eq!(xime_rime::key::vk_to_xk(VK_PASTE_TRIGGER), XK_PASTE_TRIGGER);
         // 不能落在字母/数字 keysym 区间：万一触发键漏进 rime，也不会被当成一次输入。
         assert!(
             XK_PASTE_TRIGGER > 'z' as i32,

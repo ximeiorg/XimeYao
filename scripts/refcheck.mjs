@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 引用锚点机检：文件 §章节、D-nnn。用法：node scripts/refcheck.mjs
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,10 +8,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const problems = [];
 const readText = (rel) => readFileSync(join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 const exists = (rel) => existsSync(join(ROOT, rel));
-
-const dateFiles = readdirSync(join(ROOT, 'docs/verify'))
-  .filter((f) => /^\d{4}-\d{2}-\d{2}-.*\.md$/.test(f))
-  .map((f) => `docs/verify/${f}`);
 
 const FILES = [
   'AGENTS.md',
@@ -21,8 +17,6 @@ const FILES = [
   'TEAM.md',
   'PROGRESS.md',
   'DECISIONS.md',
-  'docs/verify/README.md',
-  ...dateFiles,
 ];
 
 const anchorCache = new Map();

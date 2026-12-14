@@ -10,8 +10,10 @@ repository.workspace = true
 # clipboard-page/backup-page/voice-page：剪贴板同步（插件）、云备份与语音转文本设置页
 # pair-page：设备关联（局域网 P2P 配对，依赖 libximep2p 的 xime-p2p）。
 # 注意 pair-page 的匹配臂引用了 clipboard-page 门控的 SyncModeChanged，两个必须同开。
-xime-setup-lib = { workspace = true, features = ["clipboard-page", "backup-page", "voice-page", "pair-page"] }
-xime-config.workspace = true
+# 引擎后端由本 crate 的 feature 决定（`D-029`），依赖侧一律关掉默认 features，
+# 否则默认的 librime 会被无条件编进 libxime 版。
+xime-setup-lib = { workspace = true, default-features = false, features = ["clipboard-page", "backup-page", "voice-page", "pair-page"] }
+xime-config = { workspace = true, default-features = false }
 winxime-ipc.workspace = true
 windows = { version = "0.62.2", features = [
     "Data_Xml_Dom",
@@ -30,6 +32,12 @@ tracing.workspace = true
 [[bin]]
 name = "winxime-setup"
 path = "src/main.rs"
+
+[features]
+# 引擎后端二选一，与 winxime-server / winxime-tsf 保持同一套（`D-029`）。
+default = ["librime"]
+librime = ["xime-setup-lib/librime", "xime-config/librime"]
+libxime = ["xime-setup-lib/libxime", "xime-config/libxime"]
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"

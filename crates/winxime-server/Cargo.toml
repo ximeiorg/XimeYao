@@ -10,7 +10,11 @@ name = "winxime-server"
 path = "src/main.rs"
 
 [features]
-default = []
+# 引擎后端二选一（`D-029`）：默认 C++ librime；纯 Rust 版用
+#   cargo build --no-default-features --features libxime
+default = ["librime"]
+librime = ["xime-rime/librime", "xime-config/librime"]
+libxime = ["xime-rime/libxime", "xime-config/libxime"]
 # CUDA 分包：让语音识别链接 CUDA 版 sherpa-onnx 运行库（构建需同时设
 # SHERPA_ONNX_LIB_DIR 指向 CUDA 预编译包 lib 目录，并用独立 target 目录；
 # 见 crates/winxime-speech 的说明）。
@@ -18,14 +22,14 @@ speech-cuda = ["winxime-speech/cuda"]
 
 [dependencies]
 winxime-ipc = { path = "../winxime-ipc" }
-xime-rime.workspace = true
+# 引擎只能经 `xime-rime` 的 facade 访问：直接依赖 C++ 的 `librime` crate 会让
+# libxime 版也链上 rime.dll（`D-029`）。
+xime-rime = { workspace = true, default-features = false }
 xime-plugin.workspace = true
 winxime-speech.workspace = true
-xime-config.workspace = true
+xime-config = { workspace = true, default-features = false }
 # 局域网直连（剪贴板同步）：与设置页「设备关联」共用 xime-p2p 的配对表与身份。
 xime-p2p.workspace = true
-librime.workspace = true
-librime-sys2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing = "0.1"

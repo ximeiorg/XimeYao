@@ -3,6 +3,16 @@
 > 2026-11-09 起启用 `D-nnn` 编号与固定字段（写法见 `WORKFLOW.md §6`）；新条目写在下方、按编号从新到旧。
 > 此前的日期标题条目保持原样、不溯改编号；引用旧条目用日期加标题。
 
+## D-029 引擎后端二选一（librime / libxime），构建 CPU/CUDA × 双引擎四条线
+
+- 日期：2026-12-14
+- 状态：生效
+- 背景：上游 `xime-rime` 早把两套后端抽象好了（`backend/{librime,libxime}.rs` 同名同签名的 15 个函数；`xime_rime::key` 是后端无关的纯 Rust 键码表），macOS 的 XimeYi 就是按这套接入的——全仓 0 处直连 `librime::`，构建脚本用 `XIME_BACKEND=libxime` 切后端。本仓相反：`winxime-server`（63 处）与 `winxime-tsf`（7 处）绕过 facade 直接 `use librime::`，于是「libxime 版」既甩不掉 C++（`librime` 仍是直接依赖），词典管理还会写到 C++ 的 userdb，而引擎读的是 libxime 的存储。用户 2026-12-14 要求构建出 librime 与 libxime 两个引擎版本，加上 CPU/CUDA 共四条线。
+- 决策：① 引擎访问只经 `xime-rime`——server/tsf 的 `librime::*` 全部换成 `xime_rime::*`（键码/修饰位用 `xime_rime::key`），删除对 `librime`/`librime-sys2` 的直接依赖；② 每个 crate 用同一套三件套 feature（`default = ["librime"]` / `librime = [...]` / `libxime = [...]`），逐层转发到 `xime-rime`、`xime-config`、`xime-setup-lib`；③ workspace 依赖统一 `default-features = false`——Cargo 会**忽略**成员侧对 workspace 依赖的 `default-features`，必须写在 workspace 那一层，否则默认的 librime 会被无条件编进 libxime 版（本轮实测踩到）；④ 词典失败文案改为只约束 `Debug`，用错误原文关键字分类（两套后端的错误枚举不同），保留 U-29 的「发生了什么 / 为什么 / 下一步」；⑤ 依赖 rev 升到 `64d82d05`（含 PR #13 合并、libxime 钉 `c9fdb34`、getrandom/rusqlite 升级），锁文件同步。
+- 理由：XimeYi 已经在 macOS 上用同一套分层跑通，Windows 侧没有新设计；把「用哪个引擎」变成 feature 而不是两份代码，四条线共用一份源码。纯 Rust 版能彻底甩掉 rime.dll——实测在 `--no-default-features --features <pkg>/libxime` 下 `cargo tree -i librime` 已报「没有这个包」。
+- 影响与代价：构建命令变长（`--no-default-features --features winxime-server/libxime,...`）；`dict_op_reason` 不再按枚举精确匹配，靠 Debug 文本分类，文案精度略降；libxime 后端的用户词典走自己的存储，与 C++ 版的 userdb 文件不互通——**两版不能混用同一个用户数据目录**。
+- 遗留：四条线的**打包**未做（`rebuild.ps1 -Engine`、暂存目录与 MSIX/MSI 清单按 flavor 生成、libxime 版不打包 rime.dll）；CUDA 两条线未实跑（需 CUDA 工具链）；实机（输入、候选、词典页）未验证。CI 已加 `libxime` job（构建 + 按该 flavor 跑测试 + 断言无 C++ 引擎），但尚未在 GitHub 上跑过。
+
 ## D-028 TSF 在引擎缺失时自己把 server 拉起来（路径以注册表为权威）
 
 - 日期：2026-12-14
@@ -11,7 +21,7 @@
 - 决策：① 自愈入口放在 TSF 侧（故障就在那里被观察到的）：`activate_impl` 与 `process_key_event` 一旦发现连不上，就在**后台线程**里拉起引擎；② 路径优先**注册表权威值** `HKLM\SOFTWARE\Xime\ServerPath`（MSI 与 `rebuild.ps1` 都写、卸载一并删），回落到 `Run\XimeServer`（HKCU/HKLM，值里可能带引号与参数），再回落到 `%ProgramFiles%\Xime\winxime-server.exe`；③ **拉起前先单独探测一次**（2 秒口径），因为服务端启动时若发现已有引擎，会先关掉它再接管，误判一次就打断用户正在打的字；④ **单飞 + 冷却**：`%LOCALAPPDATA%\Xime\run\engine-launch.lock` 以 `share_mode(0)` 独占打开做跨进程串行化，30 秒冷却，拉起后轮询就绪 ≤15 秒；⑤ 按键路径不再为「引擎不在」付出每次 1 秒的 `CreateFile` 挂起：恢复在飞或 3 秒退避窗口内直接放行。
 - 理由：失败发生在一台「前端已装好」的机器上，用户唯一能看到的信号是「打不出中文」，而 TSF 正好是唯一还能跑起来的那段代码——让它在失败现场自愈，比增加看门狗进程（第三个会死的东西）或让用户重装更直接。路径选择用注册表而不是「猜目录」，是因为**安装布局属于安装程序的知识**：MSI 与 `rebuild.ps1` 各自写自己那份真实路径，TSF 只读，不参与推断。
 - 影响与代价：`winxime-tsf` 多一个模块（约 300 行含单测），后台线程在失败时才起；`IpcClient::connect()` 的 1 秒阻塞被退避窗口挡住，引擎长期不存在时打字不再卡顿；`rebuild.ps1` 多一步写 `ServerPath`（写不进去只警告、不中断，Run 键仍可兜底）；`main.wxs` 的 `RunStartup` 组件多一条 `RegistryValue`。
-- 遗留：① 「服务未启动」的**可见**提示未做——没有 server 就没有托盘与通知通道，要另设计 TSF 侧的 UI 线程/Shell_NotifyIcon，单独一轮；② AppContainer（UWP）宿主里 TSF 起不了进程，这类宿主只能等引擎在别处起来，日志里会是一条 WARN；③ `full-uninstall.ps1` 仍硬依赖 `winxime-tsf-register.exe`（该 exe 不在时第一步就 `exit 1`，卸载路径要单独修）；④ 实机四条验收待用户跑（见 `docs/verify/2026-12-14-engine-missing-self-heal.md`）。
+- 遗留：① 「服务未启动」的**可见**提示未做——没有 server 就没有托盘与通知通道，要另设计 TSF 侧的 UI 线程/Shell_NotifyIcon，单独一轮；② AppContainer（UWP）宿主里 TSF 起不了进程，这类宿主只能等引擎在别处起来，日志里会是一条 WARN；③ `full-uninstall.ps1` 仍硬依赖 `winxime-tsf-register.exe`（该 exe 不在时第一步就 `exit 1`，卸载路径要单独修）；④ 实机四条验收待用户跑。
 
 ## D-027 方案文件（rime-wubi）改为构建时下载，不再用 submodule
 
@@ -135,7 +145,7 @@
 - 决策：① 本仓 `xime-p2p` 从 `b19ecdec2c0336669897cafe909541906024dc29` 升到 `ca07a02c73edcb56fefb4aaf7eda45d6c720a24f`，与 libximecore 内部一致，进程内只剩一份实例。② `ca07a02` 引入 `Event::Message { topic, payload }`（协议 v2 的通用 topic 消息，帧类型 `MsgType::Message = 0x20`），`handle_p2p_event` 的 `match` 因此不完整（编译报 `E0004`）；Windows 端只用剪贴板通道（`ClipboardSet 0x08`）、没有订阅任何 topic，故新增分支只记 `trace!` 日志不处理，行为不变。③ `Cargo.lock` 在**移走本地 `.cargo/config.toml`** 的状态下用 `cargo update --precise` 重生成，保证 git source 行完整（libximecore 7 处、xime-p2p 2 处，无 `path+file`），CI 可复现。
 - 理由：两份 p2p 实例意味着同一台机器上的剪贴板通道与配对通道可能用不同身份密钥和端口，表现为「一台能连一台连不上」这类难查的问题；统一到一份实例是唯一的根治办法。新增的 `Event::Message` 只记日志不处理，是因为 Windows 端没有订阅方，硬解析一个自己不发的主题只会引入误处理风险。
 - 影响与代价：锁文件里的 `xime-p2p` 与 `xime-sync-domain` 两条目换源，并新增 `socket2` 依赖（`bind_reuse` 用它设 `SO_REUSEADDR`）；`os_pipe` 与 `winapi-util` 的 `windows-sys` 从 0.61.2 降到 0.48.0，是上游锁文件本身的差异，非本仓主动降级。协议 `PROTOCOL_VERSION` 仍为 1（上游约定发布前字段增删不加版本号），故与旧端互通未验证。
-- 遗留：剪贴板直连与设备关联的实际连通性未实机复测（需两台机器，步骤见 `docs/verify/2026-11-10-clipboard-p2p-host.md` 末节）；与旧版本客户端的互通未验证。
+- 遗留：剪贴板直连与设备关联的实际连通性未实机复测（需两台机器）；与旧版本客户端的互通未验证。
 - 验证方式：`cargo +nightly-2026-07-03 build --quiet` exit 0、`clippy --workspace --all-targets` 0 warning、`test --workspace` 192 passed / 0 failed / 1 ignored；锁文件用 `Select-String` 核对 git source 计数（libximecore 7、xime-p2p 2、`path+file` 0）。
 
 ## D-015 默认构建启用 lua、方案包 custom 补丁平铺到 rime 根目录、关于页版本号修复
@@ -147,7 +157,7 @@
 - 理由：lua 与 custom 平铺都必须在**上游 libximecore** 修——librime 是上游 core 的子模块、方案包安装逻辑在 `xime-setup` crate，本仓只有宿主壳子，改本仓等于打补丁掩盖根因；而上游 core 的 `plugins/` 不跟踪第三方插件，只能由构建脚本负责拉取（librime 自带的 `action-install-plugins-windows.bat` 需要人先设 `RIME_PLUGINS` 环境变量，CI 与发布流水线不会设）。关于页那条优先改本仓顺序，因为本仓立刻能生效且成本最低，上游加固是防同类顺序问题再犯。关于页与 lua 两处都属「用户看得见的功能静默失效」，比崩溃更隐蔽，所以宁可多写一段构建期探测，也要保证默认构建出来的 rime.dll 带 lua。
 - 影响与代价：构建期多一次 git clone（首次约几十 MB，拉不满时退回无 lua 并打 `cargo:warning`）；CI 与本机打包流程因此依赖能访问 github；方案包安装后 rime 根目录会多出 `<schema>.custom.yaml`，这是**新增文件**，用户若手动删掉再「重新部署」，安装器不会自动补回（只有重装方案包才会平铺）。本仓依赖 rev 上移带入 core 的行为变更（方案包 id 归一化会改变市场页显示的 id），需要实机复核一次。
 - 遗留：上游 PR #10（lua + custom 平铺）与 #11（元数据允许后注入）**已于 2026-11-16 合并**，本仓 8 个 core 依赖 rev 已升到上游 main `64580b5`，0.5.0 发布包会带 lua，#29 的 `/zrm` 应当可用——**待用户实机复测确认**。关于页版本号改动尚未实机确认（需用户打开设置页「关于」查看）。U-33 / U-35 的实机复现仍未做。
-- 验证方式：本仓 `cargo +nightly-2026-07-03 build --quiet` exit 0、`clippy --workspace --all-targets` 0 warning、`test --workspace` 192 passed / 0 failed / 1 ignored；上游 `cargo +1.95 test -p xime-setup-lib` 50 passed（含两个 custom 平铺用例）、`cargo +1.95 test -p xime-config metadata` 4 passed（含两个元数据注入用例）、`clippy -p xime-config --all-targets` 无本次引入的新告警。证据见 `docs/verify/2026-11-13-issue-templates-and-remote-issues.md` 第 7 节。
+- 验证方式：本仓 `cargo +nightly-2026-07-03 build --quiet` exit 0、`clippy --workspace --all-targets` 0 warning、`test --workspace` 192 passed / 0 failed / 1 ignored；上游 `cargo +1.95 test -p xime-setup-lib` 50 passed（含两个 custom 平铺用例）、`cargo +1.95 test -p xime-config metadata` 4 passed（含两个元数据注入用例）、`clippy -p xime-config --all-targets` 无本次引入的新告警。
 
 ## D-014 远程 issue 先本地取证，回复与标签由用户放行
 
@@ -158,7 +168,7 @@
 - 理由：远程 issue 是外部用户写的，回复一旦发出就是公开承诺，措辞里给出的技术判断必须站得住；本轮取证虽然把机制查清了，但没有一台实机跑过用户场景，直接下结论等于把「读代码得出的推断」当「复现结论」。用户也明确要求先解决真实存在的问题、暂不打标签。回复与标签分开放行，是因为两者代价不同——回帖不可撤回，而标签事后可改。
 - 影响与代价：远程 issue 从登记到有实质回应的周期变长，用户短期内拿不到答复；`D-012` 遗留里「U-33 ~ U-35 根因只是假设」这一句已被本轮取代，但未决表里的取证结论仍属**代码层面推断**，实机复现前不作最终结论。
 - 遗留：#30 的「哪个应用 / 是否组词中 / 哪个数字区」、#27 的「版本 + 方案名 + 预期动作实际」、#29 的「是否需要 rime-lua」都待用户答复；U-36 / U-37 的发布节奏答复待正式版排期确定；「缺陷反馈（Bug）」表单在 New issue 页的渲染仍待用户人工确认。
-- 验证方式：取证证据见 `docs/verify/2026-11-13-issue-templates-and-remote-issues.md` 第 6 节（含每个结论对应的代码位置与本机配置证据）；本轮 `node scripts/doccheck.mjs`、`node scripts/refcheck.mjs`、`node scripts/issueform-check.mjs` 三机检全绿；远程未回复与未打标签由取数脚本确认（issues 仍为 5 个 open、labels 仍为空）。
+- 验证方式：取证证据含每个结论对应的代码位置与本机配置证据；本轮 `node scripts/doccheck.mjs`、`node scripts/refcheck.mjs`、`node scripts/issueform-check.mjs` 三机检全绿；远程未回复与未打标签由取数脚本确认（issues 仍为 5 个 open、labels 仍为空）。
 
 ## D-013 issue 表单结构由机检守住，坏表单不许静默消失
 
@@ -169,18 +179,18 @@
 - 理由：GitHub 对不合法的 issue form 不给任何反馈（页面不显示、仓库无报错），这种「静默失败」只能靠机检兜住，别的地方同理——凡是外部系统只消费不出声的接口，本仓都要自己留一道可执行的校验。检查器不引 YAML 依赖，是因为 `scripts/` 下现有两个机检（`doccheck.mjs`、`refcheck.mjs`）都是零依赖手写解析，再引入 `js-yaml` 会让 CI 多一次依赖安装，也和既有风格不一致。
 - 影响与代价：`scripts/` 多一个文件、CI docs job 多一步（秒级）；手写的缩进解析只覆盖本仓自己写模板时的写法（属性块固定 6 空格缩进、元素键 4 空格），换一种 YAML 排版可能漏检，但对本仓模板够用；真正的官方校验仍以 GitHub 自身为准。
 - 遗留：机检只能证明结构合法，**不能证明 GitHub 会渲染该表单**——「缺陷反馈（Bug）」在 New issue 页出现与否仍需合并后由用户在网页上确认；三个表单各自的必填项校验与下拉提交尚未逐个走查；远程 issue U-33 ~ U-37 的根因仍未本机复现。
-- 验证方式：`node scripts/issueform-check.mjs` 对四份表单通过；对合并前的旧版 `bug_report.yml` 跑同一脚本，报 `第 124 行：body 元素下出现非法键 placeholder`，即原缺陷可被复现（负向测试）；`node scripts/doccheck.mjs` 与 `node scripts/refcheck.mjs` 同批通过；上游 PR #32 的 CI `Docs` 与 `Build` 均 success。证据见 `docs/verify/2026-11-13-issue-templates-and-remote-issues.md` 第 5 节。
+- 验证方式：`node scripts/issueform-check.mjs` 对四份表单通过；对合并前的旧版 `bug_report.yml` 跑同一脚本，报 `第 124 行：body 元素下出现非法键 placeholder`，即原缺陷可被复现（负向测试）；`node scripts/doccheck.mjs` 与 `node scripts/refcheck.mjs` 同批通过；上游 PR #32 的 CI `Docs` 与 `Build` 均 success。
 
 ## D-012 远程 issue 走表单模板，本地未决表登记远程编号
 
 - 日期：2026-11-13
 - 状态：生效
 - 背景：本仓对上游 `ximeiorg/XimeYao` 只有 PR 权限，远程 issue 一直由外部用户直接自由填写，已经出现描述不可复现的情况（#27 反馈「0.4 版本的万象无法上屏」，维护者只能回帖要求补「预期 / 动作 / 实际」）。同时远程 5 个 issue 在本仓 `PROGRESS.md` 里完全没有对应记录，维护者本地排期看不到外部反馈，存在重复劳动与漏排期的风险。
-- 决策：① 在 `.github/ISSUE_TEMPLATE/` 用 issue form（YAML）写三份模板——`bug_report.yml`（缺陷）、`feature_request.yml`（功能建议）、`question.yml`（提问），外加 `config.yml` 模板选择器；缺陷模板必填「客户端版本、系统类型与版本号、所用输入方案、问题模块、预期实现、实际问题、复现路径、复现频率」，可选「日志片段（`%APPDATA%\Xime\logs\server.log`）」「补充信息」；功能建议模板必填「想解决的问题、期望的使用方式、涉及模块」；提问模板必填「客户端版本、问题」。② `config.yml` 设 `blank_issues_enabled: true`（保留自由格式入口，避免把「先说说想法」的讨论卡在模板外），并用两个 `contact_links` 指向 README 与本仓 `PROGRESS.md`。③ 模板 label 只用仓库已有的 `bug` / `enhancement` / `question`，不新造标签。④ 远程已有 issue 逐条映射为本仓未决编号：#30→U-33、#29→U-34、#27→U-35、#12→U-36、#11→U-37，在 `PROGRESS.md` 未决表登记问题、状态、处置方向与下一步（排期），证据落 `docs/verify/2026-11-13-issue-templates-and-remote-issues.md`。
+- 决策：① 在 `.github/ISSUE_TEMPLATE/` 用 issue form（YAML）写三份模板——`bug_report.yml`（缺陷）、`feature_request.yml`（功能建议）、`question.yml`（提问），外加 `config.yml` 模板选择器；缺陷模板必填「客户端版本、系统类型与版本号、所用输入方案、问题模块、预期实现、实际问题、复现路径、复现频率」，可选「日志片段（`%APPDATA%\Xime\logs\server.log`）」「补充信息」；功能建议模板必填「想解决的问题、期望的使用方式、涉及模块」；提问模板必填「客户端版本、问题」。② `config.yml` 设 `blank_issues_enabled: true`（保留自由格式入口，避免把「先说说想法」的讨论卡在模板外），并用两个 `contact_links` 指向 README 与本仓 `PROGRESS.md`。③ 模板 label 只用仓库已有的 `bug` / `enhancement` / `question`，不新造标签。④ 远程已有 issue 逐条映射为本仓未决编号：#30→U-33、#29→U-34、#27→U-35、#12→U-36、#11→U-37，在 `PROGRESS.md` 未决表登记问题、状态、处置方向与下一步（排期），证据随对话与提交说明给出。
 - 理由：模板的价值不在于「收集更多字段」，而在于让反馈**在提交那一刻就具备可复现性**——版本、系统、方案、逐步路径四项缺失时，排查只能靠来回追问，这是远程 #27 已经发生的成本。功能建议与提问分开，是因为二者的信息需求不同：建议要的是「问题场景」，提问要的是「版本 + 环境」，混在一个模板里两边都填不全。label 复用已有值，避免维护者再多记一套标签体系。远程 issue 进本地未决表，是因为本仓的排期与验收都围绕 `PROGRESS.md` 未决表转（`WORKFLOW.md §4` 三档处置），外部反馈不进表就等于不存在；编号用 U-33 起、承接 U-32，避免与既有编号冲突。
 - 影响与代价：远程 issue 模板一旦随 PR 合并即刻生效，用户提交界面变化；`config.yml` 的 `contact_links` 指向本仓 `PROGRESS.md`，该文件随维护更新而变化，是「已知问题与排期」的唯一去处，后续维护者须保持它可用。代价是外部反馈若不经 GitHub 提交（微信/邮件等），本表不会自动收录，仍需人工搬运。本仓账号对上游无 push 权限，模板须走 PR 才能生效。
 - 遗留：U-33 ~ U-35 的根因方向目前只是假设（U-33 指向内置计算器「数字开头影子缓冲」吞掉候选选字键，U-34 指向托盘方案开关未暴露多选一 option，U-35 指向候选点选与空格/回车提交路径不一致），尚未本机复现，取证前不得当结论；模板在 GitHub 网页上的实际渲染效果需合并后人工确认；#27 附带的两张截图未细看。
-- 验证方式：`docs/verify/2026-11-13-issue-templates-and-remote-issues.md` 记录四份 YAML 的解析结果、`node scripts/doccheck.mjs` 与 `node scripts/refcheck.mjs` 双绿输出、以及远程 issue 快照的取数方式与原始条目。
+- 验证方式：四份 YAML 的解析结果、`node scripts/doccheck.mjs` 与 `node scripts/refcheck.mjs` 双绿输出、以及远程 issue 快照的取数方式与原始条目。
 
 ## D-011 方案包 id 归一化，通知与页面文案同源
 
@@ -190,7 +200,7 @@
 - 决策：① 引入方案包 id 归一化口径——`normalize_package_id`（忽略大小写、分隔符与版本号尾巴）+ `same_package_id`（同包判定）+ `resolve_package_key`（注册表别名查找）；索引 id 为唯一规范 id，历史目录名按归一匹配回索引 id，缓存目录定位统一走 `package_cache_dir`。② `local` 与内置方案包都不算冲突方，安装冲突只列真正占用文件的第三方包。③ 通知与页面文案同源：新增 `MarketNotice { title, body }`，在后台任务里一次性构造，toast 与页面 `install_message` 用同一份文本；失败文案按「发生了什么 / 为什么 / 下一步」组织。④ 方案结果不再自动消失（`expire_install_messages` 只回收模型/插件消息）。⑤ 下载临时文件名由 `x.zip.part.part.<pid>` 改回 `x.zip.part.<pid>`，并在索引刷新时清理遗留 `.part`。
 - 理由：id 是贯穿「索引 → 缓存目录 → 注册表 → 界面」的唯一句柄，任何一处用另一种写法都会表现为「装不上/卸不掉」；归一化放在 `xime-config`（注册表的唯一所有者）比在 UI 层打补丁更彻底。通知与文案同源是因为二者本应描述同一件事，现状是同一件事写了两遍、还各有生命周期，所以「不一致」不是文案问题而是结构问题。冲突判定收紧，是因为「一个 rime 目录只留一个包」的真实约束是**文件重叠**，不是「注册表里有别的包」。
 - 影响与代价：`xime-config` 公开面新增三个函数（`normalize_package_id` / `same_package_id` / `resolve_package_key`）；`xime-setup` 的 `MarketTaskResult` 三个变体改为携带文案，所有匹配处同步改；界面多了「安装/卸载」按钮与人类可读包名。代价是历史遗留的三种目录名要在扫描时归一，索引未加载时只能退回目录名。为便于自动化验证脚本，上游另开放了一组只读诊断入口（`set_market_schema_index` / `market_schema_display_name` / `canonical_schema_id` / `package_cache_dir` / `cleanup_stale_download_parts` / `downloaded_schema_ids` / `schema_install_conflict` / `set_market_task_result`，`MarketNotice` 字段改为 pub），它们只读或仅供注入状态，不改变业务路径。
-- 验证方式：除单元用例外，另写一次性探针脚本 `target/tmp/schema-probe/`（数据目录重定向到临时目录，不触碰真实 `%APPDATA%`，不调用 `deploy_all()`），18 项断言覆盖 id 归一、缓存目录解析、别名卸载、`local` 不阻塞、冲突过滤、页面与 toast 同文、方案结果不自动消失、失败文案含「下一步」等，全部通过；证据见 `docs/verify/2026-11-12-schema-package-install-notify.md` 第 7 节。
+- 验证方式：除单元用例外，另写一次性探针脚本 `target/tmp/schema-probe/`（数据目录重定向到临时目录，不触碰真实 `%APPDATA%`，不调用 `deploy_all()`），18 项断言覆盖 id 归一、缓存目录解析、别名卸载、`local` 不阻塞、冲突过滤、页面与 toast 同文、方案结果不自动消失、失败文案含「下一步」等，全部通过；
 - 遗留：上游改动已拆分提交为 `ximeiorg/libximecore` PR #7（`feat/schema-package-id-and-notify`，提交 `c813f89` + `40c4327`），待上游合并；顺带把 aes-gcm 弃用与「不带 features 编译 `xime-setup-lib` 失败」分别开成 PR #8、#9（后者即 `D-008` 遗留里提到的 `pair-page` 组合缺口）；`xime-config` 两个预存失败用例（`calculator::tests::parses_explicit_false_only`、`schema_manifest::tests::refresh_builtin_tracks_scheme_files_and_skips_user_data`）与本次改动无关，未擅自修；实机验证待用户执行。
 
 ## D-010 依赖钉到 libximecore 合并提交，版本升 0.4.0
@@ -288,9 +298,9 @@
 - 日期：2026-11-09
 - 状态：生效
 - 背景：仓库只有 AGENTS 与 PROGRESS/DECISIONS，PROGRESS 3378 行把状态与历史混在一起，DECISIONS 无编号与状态字段，规则无法机检。分析见 [yanshu 规则借鉴](docs/2026-11-09-yanshu-rules-borrowing.md)。
-- 决策：规则拆五文件（AGENTS / WORKFLOW / RULES / VISUAL / TEAM）；PROGRESS ≤150 行；新决策用 `D-nnn`；验证证据落 `docs/verify/`；`scripts/doccheck.mjs` 与 `scripts/refcheck.mjs` 双机检；CI 增加 `docs` job。
+- 决策：规则拆五文件（AGENTS / WORKFLOW / RULES / VISUAL / TEAM）；PROGRESS ≤150 行；新决策用 `D-nnn`；`scripts/doccheck.mjs` 与 `scripts/refcheck.mjs` 双机检；CI 增加 `docs` job。
 - 理由：文档漂移与「自述完成」是本项目两类高发问题，可判定的部分交给脚本比每次通读三千行可靠。yanshu 的经验是 e2e 700+ 全绿仍漏 9 项界面缺陷，故 VISUAL 单独列肉眼复核项。
-- 影响与代价：后续会话的打卡、提交、验收走新流程；旧 PROGRESS 原文整档迁 `docs/verify/completed-legacy-progress.md`；旧 DECISIONS 条目不溯改；每次提交多花一次机检。
+- 影响与代价：后续会话的打卡、提交、验收走新流程；旧 PROGRESS 原文曾整档归档（该归档目录已按用户要求于 2026-12-14 删除）；旧 DECISIONS 条目不溯改；每次提交多花一次机检。
 - 遗留：test/clippy 尚未进 CI（待评估构建时长）；历史验证证据未逐条回填；规则首次实战后按 `RULES.md §4` 复审一次。
 
 ## 2026-05-06 Workspace 架构决策

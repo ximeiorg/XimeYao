@@ -15,7 +15,6 @@
 | TEAM.md | 多人协作与复核 | 90 |
 | PROGRESS.md | 当前状态/已完成/未决/验证记录/下一步 | 150 |
 | DECISIONS.md | D-nnn 决策记录 | 单条 50 |
-| docs/verify/ | 验证证据与历史归档 | 不限 |
 
 ## §3 硬性规则（违反即失败）
 
@@ -38,7 +37,7 @@
 ## §5 打卡
 
 - 上班：读 `PROGRESS.md` 与 `DECISIONS.md` 最近 3 条 → `git status --short` → `cargo build --quiet` → 从「下一步」继续；先写一句 S0（目标 + 验收）。
-- 下班：更新 PROGRESS 与 `docs/verify/` → build（必要时 clippy/test）→ 双机检 → 汇报 → 用户同意后提交。细则见 `WORKFLOW.md §1`、`WORKFLOW.md §7`。
+- 下班：更新 PROGRESS → build（必要时 clippy/test）→ 双机检 → 汇报 → 用户同意后提交。细则见 `WORKFLOW.md §1`、`WORKFLOW.md §7`。
 
 ## §6 常用命令
 

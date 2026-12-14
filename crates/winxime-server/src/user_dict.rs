@@ -128,7 +128,7 @@ pub(crate) fn read_user_dict(dict: &str, query: &str) -> Result<UserDictRead, St
     ));
     let path_str = path.to_string_lossy().into_owned();
 
-    let exported = librime::export_user_dict(dict, &path_str)
+    let exported = xime_rime::export_user_dict(dict, &path_str)
         .map_err(|e| format!("导出词库失败（词库可能正被输入法占用）：{e:?}"))?;
 
     let read = std::fs::read(&path).map_err(|e| format!("读取导出文件失败：{e}"));
@@ -209,7 +209,7 @@ pub(crate) fn import_entry(
     if let Err(e) = std::fs::write(&path, entry_line(&word, &code, commits).as_bytes()) {
         return Err(format!("写临时文件失败：{e}"));
     }
-    let imported = librime::import_user_dict(dict, &path.to_string_lossy());
+    let imported = xime_rime::import_user_dict(dict, &path.to_string_lossy());
     // 临时文件即用即删（失败也不影响结果）。
     let _ = std::fs::remove_file(&path);
     let imported = imported.map_err(|e| format!("导入用户词典失败：{e:?}"))?;
