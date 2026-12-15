@@ -3,6 +3,16 @@
 > 2026-11-09 起启用 `D-nnn` 编号与固定字段（写法见 `WORKFLOW.md §6`）；新条目写在下方、按编号从新到旧。
 > 此前的日期标题条目保持原样、不溯改编号；引用旧条目用日期加标题。
 
+## D-030 Release 出双引擎 flavor 包：CI matrix 四格，CUDA 格构建期现装 toolkit
+
+- 日期：2026-12-15
+- 状态：生效
+- 背景：v0.6.0 的 release 只有 4 个资产（MSI/MSIX + sha256 各一，且都叫 0.5.0——`workspace.package.version` 没随 tag 升）：`release.yml` 写死下载 `Unsigned Installer (MSI)` 与 `MSIX Package` 两个 artifact，只有 build job（librime × CPU）产出；libxime job 只传裸二进制（`libxime-binaries`），没打包也没人消费；CUDA 线根本不在 CI（`D-029` 遗留）。用户 2026-12-15 定案：四条线全进 release，CUDA 不挡路——windows-2022 托管镜像不带 CUDA，但 `Jimver/cuda-toolkit` 能构建期装 toolkit；cudarc 的版本表恰好覆盖该 action 的 Windows 版本表。
+- 决策：① build job 改 matrix（engine × accel 四格），每格带 `target-dir` / `cargo-features` / `flavor` / `with-rime-dll`，打包步骤（heat/candle/light + makeAppx）只写一份、由 matrix 参数化；② libxime 格不拷也不打 `rime.dll`：`main.wxs` 加 `WithRimeDll` 预处理开关（默认 1，libxime 格传 0，仿 `WithCudaDlls`），保留「Assert C++ engine absent」回归线，librime 格测试前把 release 目录前置进 PATH（test exe 运行时要 rime.dll）；③ `WithCudaDlls` 拆成两个：它只管「GPU 包」语义（完成页 CUDA_NOTE），CUDA EP dll 组件拆到新开关 `WithCudaProviderDll`（默认 0）——candle 时代产物里没有 `onnxruntime_providers_cuda.dll`（sherpa-onnx 时代的东西），声明了文件又不在，light 报 LGHT0103；④ CUDA 格用 `Jimver/cuda-toolkit` 钉 `13.2.0` 装 toolkit：cudarc 0.19 只认支持表里的版本（11.4~13.4，缺 12.7 与 13.5+），candle-core 给 cudarc 开了 `cuda-version-from-build-system`，build.rs 跑 `nvcc --version` 对表、不在表里直接 panic；**不需要 cuDNN**（candle-core 的 `cudnn` 是 opt-in feature，xime-infer 只开 `cuda`）；**runner 不需要 GPU**（只编不跑，CUDA 13 运行库的要求留在目标机）；⑤ artifact 命名 `XimeYao-MSI/MSIX-<engine>-<accel>`，`release.yml` 按 `pattern: XimeYao-*` + `merge-multiple` 全量下载、逐文件出 sha256；⑥ 包文件名带 flavor 后缀，裸名 = librime（沿用 `build-matrix.ps1` 的格命名）：`ximeyao-<ver>-x86_64[-cuda][-libxime][-cuda-libxime].msi/.msix`；⑦ `workspace.package.version` 升 0.6.0；⑧ `AppPackageAutoUpdate` 的 MSIX 下载改 `XimeYao-MSIX-librime-cpu`（商店只发默认引擎线）。
+- 理由：两条线的打包是 ~100 行步骤，抄进第二个 job 必然漂移，matrix 写一份、以后加线只动 include。cudarc 的要求按一手源码核实（cudarc-0.19.10 `build.rs` + candle-core-0.11.1 `Cargo.toml`）：candle-core 给 cudarc 开 `cuda-version-from-build-system` + `dynamic-linking`——构建期跑 `nvcc --version` 并链接 cuda/cublas/cublasLt/curand/nvrtc 的 import lib（从 `CUDA_PATH\lib\x64` 找），运行期 dlopen，所以构建机只要 toolkit。flavor 开关沿用 `WithCudaDlls` 既有模式，`msi-build.ps1` 还没传参、吃默认值不受影响。
+- 影响与代价：每次 tag push 编四遍全 workspace（每格 build + test 各一次），CUDA 格每格多 ~5-15 分钟装 toolkit；两个 MSIX flavor 同包身份，同机只能装一个（release 资产并存没问题）；两个 MSI 同 UpgradeCode，一个 flavor 盖另一个算升级（flavor 切换，符合预期）；ci.yml 的 `workflow_call` outputs（`unsigned-msi-id` / `unsigned-msix-id`）无消费者，随 matrix 去掉（matrix 格本来也歧义）。
+- 遗留：CUDA 格未实跑（本次 tag push 即首跑，看 CUDA 格 nvcc/CUDA_PATH 与 light 产物）；本机 nvcc minor 未对 cudarc 表核对（`build-matrix.ps1` parity）；本地脚本 flavor 化未做（`rebuild.ps1 -Engine`、`msi-build.ps1` / `msix-bundle.ps1` 按 flavor 的目标目录与命名，`-Gpu` 还带 sherpa 时代残留）；商店发布线只覆盖 librime；`AppPackageAutoUpdate` / `AppMetadataAutoUpdate` 在 v0.6.0 败于「Reconfigure store credentials」（secrets 未配，另一回事）。
+
 ## D-029 引擎后端二选一（librime / libxime），构建 CPU/CUDA × 双引擎四条线
 
 - 日期：2026-12-14

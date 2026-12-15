@@ -6,9 +6,25 @@
     <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
 <?endif ?>
 
-<!-- CUDA 分包开关：默认 0（CPU 包），msi-build.ps1 -Gpu 传 -dWithCudaDlls=1。 -->
+<!-- CUDA 分包开关：默认 0（CPU 包），msi-build.ps1 -Gpu 与 CI 的 cuda 格传 -dWithCudaDlls=1。
+     D-030 起它只管「GPU 包」的语义（完成页的 CUDA_NOTE）；CUDA EP 的 dll 组件
+     拆到下面的 WithCudaProviderDll。 -->
 <?ifndef WithCudaDlls ?>
     <?define WithCudaDlls = 0 ?>
+<?endif ?>
+
+<!-- CUDA EP dll 组件开关（D-030 拆出）：默认 0。candle 时代产物里没有
+     onnxruntime_providers_cuda.dll（sherpa-onnx 时代的东西），文件真在
+     CargoTargetBinDir 里才传 1，否则 light 报 LGHT0103 直接打不出包。 -->
+<?ifndef WithCudaProviderDll ?>
+    <?define WithCudaProviderDll = 0 ?>
+<?endif ?>
+
+<!-- rime.dll 打包开关（D-029/D-030）：默认 1（librime 包）；CI 的 libxime 格
+     传 -dWithRimeDll=0——libxime 线没有 C++ 引擎，产物里本来就没有 rime.dll。
+     msi-build.ps1 还没按 flavor 传参，吃默认值 1 不受影响。 -->
+<?ifndef WithRimeDll ?>
+    <?define WithRimeDll = 1 ?>
 <?endif ?>
 
 <Wix xmlns='http://schemas.microsoft.com/wix/2006/wi'>
@@ -108,6 +124,9 @@
                             Source='$(var.CargoTargetBinDir)\winxime_tsf.dll'
                             KeyPath='yes'/>
                     </Component>
+                    <!-- rime.dll 组件（D-029/D-030）：只有 librime 线打包。libxime 线
+                         产物里没有 rime.dll，CI 的 libxime 格传 -dWithRimeDll=0。 -->
+                    <?if $(var.WithRimeDll) = 1 ?>
                     <Component Id='rime_dll' Guid='*'>
                         <File
                             Id='rime0'
@@ -116,10 +135,15 @@
                             Source='$(var.CargoTargetBinDir)\rime.dll'
                             KeyPath='yes'/>
                     </Component>
+                    <?endif?>
                     <!-- 语音（sherpa-onnx）运行库已下线：语音后端换成 candle，server 不再
                          链接 sherpa-onnx-c-api / onnxruntime，产物里没有这些文件。
                          保留注释说明为什么没有它们，免得以后有人以为漏打包。 -->
-                    <?if $(var.WithCudaDlls) = 1 ?>
+                    <!-- D-030：开关从 WithCudaDlls 拆出——candle 时代产物里没有
+                         onnxruntime_providers_cuda.dll（sherpa-onnx 时代的东西），
+                         「GPU 包」现在只管完成页的 CUDA_NOTE；这个组件只在文件
+                         真在产物目录里时才打包（WithCudaProviderDll=1）。 -->
+                    <?if $(var.WithCudaProviderDll) = 1 ?>
                     <!-- CUDA 包专用：onnxruntime 的 CUDA EP 实现（255MB）。
                          它硬依赖 CUDA 13 运行库的 cublas64_13/cublasLt64_13.dll
                          （**不**依赖 cuDNN 9；只有我们不装的 TensorRT EP 才要 cuDNN）。
@@ -217,11 +241,14 @@
             <ComponentRef Id='binary1'/>
             <ComponentRef Id='binary2'/>
             <ComponentRef Id='tsf_dll'/>
+            <?if $(var.WithRimeDll) = 1 ?>
             <ComponentRef Id='rime_dll'/>
+            <?endif?>
             <!-- 语音运行库（sherpa-onnx）已随 candle 后端下线：winxime-server 不再链接
                  sherpa-onnx-c-api，产物里没有这些 DLL，声明它们会让 light 直接报
-                 LGHT0103（file not found）而打不出包。CUDA EP 同样只剩空开关。 -->
-            <?if $(var.WithCudaDlls) = 1 ?>
+                 LGHT0103（file not found）而打不出包。CUDA EP 组件同由
+                 WithCudaProviderDll 控制（D-030 拆出，默认 0）。 -->
+            <?if $(var.WithCudaProviderDll) = 1 ?>
             <ComponentRef Id='onnxruntime_cuda_dll'/>
             <?endif?>
             <ComponentRef Id='icon_file'/>

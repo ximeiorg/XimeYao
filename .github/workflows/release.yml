@@ -23,15 +23,14 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Download MSI
+      # D-030：每个 flavor 一对 artifact（XimeYao-MSI/MSIX-<engine>-<accel>），
+      # 按 pattern 全量下载进 dist。包名已带 flavor 后缀
+      # （ximeyao-<ver>-x86_64[-cuda][-libxime][-cuda-libxime]），逐文件出 sha256。
+      - name: Download all installers
         uses: actions/download-artifact@v4
         with:
-          name: Unsigned Installer (MSI)
-          path: dist
-      - name: Download MSIX
-        uses: actions/download-artifact@v4
-        with:
-          name: MSIX Package
+          pattern: XimeYao-*
+          merge-multiple: true
           path: dist
       - name: Calculate Checksums
         run: |

@@ -8,21 +8,56 @@ on:
   # 允许在任意分支手动跑一遍（feature 分支未开 PR 时也能验证打包链路）。
   workflow_dispatch:
   workflow_call:
-    outputs:
-      unsigned-msi-id:
-        description: "Unsigned MSI artifact ID"
-        value: ${{ jobs.build.outputs.unsigned-msi-id }}
-      unsigned-msix-id:
-        description: "Unsigned MSIX artifact ID"
-        value: ${{ jobs.build.outputs.unsigned-msix-id }}
 
 jobs:
+  # ── 构建线（D-029 / D-030）：引擎（librime / libxime）× 加速（CPU / CUDA），四条线 ──
+  #
+  # 每条线用**独立 cargo 目标目录**，互不覆盖产物（命名与 build-matrix.ps1 一致）：
+  #   target                CPU  + librime   （默认 flavor，裸包名）
+  #   target-cuda           CUDA + librime
+  #   target-libxime        CPU  + libxime
+  #   target-cuda-libxime   CUDA + libxime
+  #
+  # 打包步骤（heat/candle/light + makeAppx）只写一份，由 matrix 参数化：
+  # target-dir / cargo-features / flavor / with-rime-dll。以后加线（或换 CUDA
+  # 版本）只动 include 条目。
   build:
     runs-on: windows-2022
-    name: Build
-    outputs:
-      unsigned-msi-id: ${{ steps.upload-msi.outputs.artifact-id }}
-      unsigned-msix-id: ${{ steps.upload-msix.outputs.artifact-id }}
+    name: Build (${{ matrix.cell }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cell: librime-cpu
+            engine: librime
+            accel: cpu
+            target-dir: target
+            flavor: ""
+            cargo-features: ""
+            with-rime-dll: 1
+          - cell: libxime-cpu
+            engine: libxime
+            accel: cpu
+            target-dir: target-libxime
+            flavor: "-libxime"
+            cargo-features: "--no-default-features --features winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
+            with-rime-dll: 0
+          - cell: librime-cuda
+            engine: librime
+            accel: cuda
+            target-dir: target-cuda
+            flavor: "-cuda"
+            cargo-features: "--features winxime-server/speech-cuda"
+            with-rime-dll: 1
+          - cell: libxime-cuda
+            engine: libxime
+            accel: cuda
+            target-dir: target-cuda-libxime
+            flavor: "-cuda-libxime"
+            cargo-features: "--no-default-features --features winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime,winxime-server/speech-cuda"
+            with-rime-dll: 0
+    env:
+      CARGO_TARGET_DIR: ${{ matrix.target-dir }}
     steps:
       - uses: actions/checkout@v4
 
@@ -47,12 +82,28 @@ jobs:
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
 
+      # CUDA 线：windows-2022 镜像不带 CUDA，构建期装 toolkit（D-030）。
+      # 版本钉死不用 latest：cudarc 0.19 只认支持表里的版本（11.4~13.4，缺 12.7
+      # 与 13.5+），candle-core 给 cudarc 开了 `cuda-version-from-build-system`，
+      # build.rs 会跑 `nvcc --version` 对表，不在表里直接 panic。13.2.0 在表内，
+      # 也是该 action 的默认值。**不需要 cuDNN**（candle-core 的 `cudnn` 是 opt-in
+      # feature，xime-infer 只开 `cuda`）；**runner 也不需要 GPU**——只编不跑，
+      # 「CUDA 13 运行库」的要求留在目标机（speech::cuda_runtime_ready 探测）。
+      - name: Install CUDA toolkit
+        if: matrix.accel == 'cuda'
+        uses: Jimver/cuda-toolkit@v0.2.35
+        with:
+          cuda: '13.2.0'
+          method: network
+
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.cell }}
 
       # 不加 `--quiet`：CI 日志就是证据，编译进度与 warning 都要留在里面
       # （本地开发才按 AGENTS.md 用 `cargo build --quiet` 图省事）。
       - name: Build release
-        run: cargo build --release
+        run: cargo build --release ${{ matrix.cargo-features }}
 
       - name: Detect version
         id: version
@@ -65,7 +116,11 @@ jobs:
           Write-Host "version=$ver"
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
+      # librime 线专用：从 libximecore git dep 拷 rime.dll（D-029：libxime 线没有
+      # C++ 引擎，产物里没有 rime.dll，MSI/MSIX 也不打——见 main.wxs 的
+      # WithRimeDll 开关）。
       - name: Copy rime.dll from libximecore git dep
+        if: matrix.engine == 'librime'
         shell: pwsh
         run: |
           $json = cargo metadata --format-version 1 | ConvertFrom-Json
@@ -81,8 +136,44 @@ jobs:
             Write-Error "rime.dll not found at $rimeDll"
             exit 1
           }
-          Copy-Item $rimeDll "target\release\rime.dll" -Force
-          Write-Host "Copied rime.dll to target\release\"
+          Copy-Item $rimeDll "${{ matrix.target-dir }}\release\rime.dll" -Force
+          Write-Host "Copied rime.dll to ${{ matrix.target-dir }}\release\"
+
+      # 测试也要按 flavor 各编一遍：`vk_to_xk` 这类只在测试里出现的调用，默认线
+      # 发现不了（本轮就踩到过 `xime_rime::vk_to_xk` 少了 `key::`，只有 test 目标报错）。
+      - name: Test
+        shell: pwsh
+        run: |
+          # librime 线：test exe 运行时要加载 rime.dll（动态链接），把 release
+          # 目录前置进 PATH。
+          if ("${{ matrix.engine }}" -eq "librime") {
+            $env:PATH = "$PWD\${{ matrix.target-dir }}\release;$env:PATH"
+          }
+          cargo test --workspace ${{ matrix.cargo-features }}
+
+      # 回归防线（libxime 格）：任何一处又把 `librime::` 直接引回来、或者 feature
+      # 转发漏了，这里会立刻失败——否则「libxime 版」会悄悄把 C++ 引擎一起编进去。
+      - name: Assert C++ engine absent
+        if: matrix.engine == 'libxime'
+        shell: pwsh
+        run: |
+          # 用「列出整棵依赖树再找 librime」而不是 `cargo tree -i librime`：后者在
+          # 「没有这个包」时退出 1（正是我们要的结果），但 GitHub Actions 的 pwsh
+          # 外壳会在脚本末尾 `exit $LASTEXITCODE`，把那个 1 当成步骤失败（实测踩到）。
+          # 另外把 native stderr 与 ErrorActionPreference 解耦，避免 PS 5.1 上把
+          # cargo 的 warning 当终止错误。
+          $PSNativeCommandUseErrorActionPreference = $false
+          $tree = cargo tree -p winxime-server ${{ matrix.cargo-features }} -e features 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { Write-Error "cargo tree 失败（exit=$LASTEXITCODE）：$tree"; exit 1 }
+          if ($tree -match 'librime v\d') {
+            Write-Error "librime 仍在 libxime 依赖图里（feature 穿透漏了）"
+            exit 1
+          }
+          if (Test-Path "${{ matrix.target-dir }}\release\rime.dll") {
+            Write-Error "libxime 产物里出现了 rime.dll"
+            exit 1
+          }
+          Write-Host "OK: libxime 产物不含 C++ 引擎"
 
       - name: Prepare user-data & resources for MSI/MSIX
         shell: pwsh
@@ -110,46 +201,62 @@ jobs:
             exit 1
           }
 
+          $releaseDir = "${{ matrix.target-dir }}\release"
+
           # user-data: rime-wubi schema files for first-run deploy
-          if (Test-Path "target\release\user-data") { Remove-Item "target\release\user-data" -Recurse -Force }
-          New-Item "target\release\user-data" -ItemType Directory -Force | Out-Null
+          if (Test-Path "$releaseDir\user-data") { Remove-Item "$releaseDir\user-data" -Recurse -Force }
+          New-Item "$releaseDir\user-data" -ItemType Directory -Force | Out-Null
           foreach ($f in $files) {
             $rel = $f.FullName.Substring($rimeWubiDir.Length + 1)
-            $dest = "target\release\user-data\$rel"
+            $dest = "$releaseDir\user-data\$rel"
             $dd = Split-Path -Parent $dest
             if (-not (Test-Path $dd)) { New-Item $dd -ItemType Directory -Force | Out-Null }
             Copy-Item $f.FullName $dest -Force
           }
 
           # resources
-          if (Test-Path "target\release\resources") { Remove-Item "target\release\resources" -Recurse -Force }
-          Copy-Item "resources" "target\release\resources" -Recurse
+          if (Test-Path "$releaseDir\resources") { Remove-Item "$releaseDir\resources" -Recurse -Force }
+          Copy-Item "resources" "$releaseDir\resources" -Recurse
 
+      # 四个 flavor 共用这一段：目标目录 / rime.dll 开关 / 文件名 flavor 后缀
+      # 全部由 matrix 与 env 传入（D-030）。
       - name: Build MSI
         shell: cmd
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          TARGET_DIR: ${{ matrix.target-dir }}
+          FLAVOR: ${{ matrix.flavor }}
+          WITH_RIME_DLL: ${{ matrix.with-rime-dll }}
         run: |
           set PATH=%PATH%;"C:\Program Files (x86)\WiX Toolset v3.14\bin"
-          if not exist "target\wix" mkdir "target\wix"
-          heat dir "target\release\user-data" -o "crates\winxime-server\wix\user-data.wxs" -dr UserDataFolder -cg UserDataFiles -var var.UserDataDir -sreg -srd -ag || exit /b 1
-          heat dir "target\release\resources" -o "crates\winxime-server\wix\resources.wxs" -dr ResourcesFolder -cg ResourcesFiles -var var.ResourcesDir -sreg -srd -ag || exit /b 1
-          candle -arch x64 "crates\winxime-server\wix\main.wxs" "crates\winxime-server\wix\user-data.wxs" "crates\winxime-server\wix\resources.wxs" -ext WixUIExtension -ext WixUtilExtension "-dCargoTargetBinDir=target\release" "-dUserDataDir=target\release\user-data" "-dResourcesDir=target\release\resources" "-dVersion=%VERSION%" -out "target\wix\\" 2>&1
-          light "target\wix\main.wixobj" "target\wix\user-data.wixobj" "target\wix\resources.wixobj" -ext WixUIExtension -ext WixUtilExtension -cultures:zh-CN -loc "crates\winxime-server\wix\zh-cn.wxl" -out "target\wix\ximeyao-%VERSION%-x86_64.msi" 2>&1
+          if not exist "%TARGET_DIR%\wix" mkdir "%TARGET_DIR%\wix"
+          heat dir "%TARGET_DIR%\release\user-data" -o "crates\winxime-server\wix\user-data.wxs" -dr UserDataFolder -cg UserDataFiles -var var.UserDataDir -sreg -srd -ag || exit /b 1
+          heat dir "%TARGET_DIR%\release\resources" -o "crates\winxime-server\wix\resources.wxs" -dr ResourcesFolder -cg ResourcesFiles -var var.ResourcesDir -sreg -srd -ag || exit /b 1
+          candle -arch x64 "crates\winxime-server\wix\main.wxs" "crates\winxime-server\wix\user-data.wxs" "crates\winxime-server\wix\resources.wxs" -ext WixUIExtension -ext WixUtilExtension "-dCargoTargetBinDir=%TARGET_DIR%\release" "-dUserDataDir=%TARGET_DIR%\release\user-data" "-dResourcesDir=%TARGET_DIR%\release\resources" "-dVersion=%VERSION%" "-dWithRimeDll=%WITH_RIME_DLL%" -out "%TARGET_DIR%\wix\\" 2>&1
+          light "%TARGET_DIR%\wix\main.wixobj" "%TARGET_DIR%\wix\user-data.wixobj" "%TARGET_DIR%\wix\resources.wixobj" -ext WixUIExtension -ext WixUtilExtension -cultures:zh-CN -loc "crates\winxime-server\wix\zh-cn.wxl" -out "%TARGET_DIR%\wix\ximeyao-%VERSION%-x86_64%FLAVOR%.msi" 2>&1
 
       - name: Build MSIX
         shell: pwsh
         run: |
           $ver = "${{ steps.version.outputs.version }}"
+          $targetDir = "${{ matrix.target-dir }}"
+          $flavor = "${{ matrix.flavor }}"
+          $releaseDir = "$targetDir\release"
           $parts = $ver.Split('.')
           $msixVersion = "$($parts[0]).$($parts[1]).$($parts[2]).0"
 
-          $packageDir = "target\msix-pkg"
+          $packageDir = "$targetDir\msix-pkg"
           if (Test-Path $packageDir) { Remove-Item $packageDir -Recurse -Force }
           New-Item "$packageDir\assets", "$packageDir\resources" -ItemType Directory -Force | Out-Null
 
           # binaries
-          Copy-Item "target\release\winxime-server.exe", "target\release\winxime_tsf.dll", "target\release\winxime-setup.exe", "target\release\winxime-tsf-register.exe", "target\release\rime.dll" $packageDir
+          Copy-Item "$releaseDir\winxime-server.exe", "$releaseDir\winxime_tsf.dll", "$releaseDir\winxime-setup.exe", "$releaseDir\winxime-tsf-register.exe" $packageDir
+
+          # rime.dll：librime 线专用（D-029：libxime 线没有 C++ 引擎；与 MSI 的
+          # WithRimeDll 开关同一判据）。
+          if ("${{ matrix.engine }}" -eq "librime") {
+            Copy-Item "$releaseDir\rime.dll" $packageDir
+          }
 
           # 语音运行库：sherpa-onnx 已随 candle 后端下线，产物里没有这些 DLL，
           # 不再是硬依赖（与 msix-bundle.ps1 Step 1.5 一致：有就带上，没有就跳过）。
@@ -161,15 +268,15 @@ jobs:
             "onnxruntime_providers_cuda.dll"
           )
           foreach ($dll in $optionalDlls) {
-            $src = "target\release\$dll"
+            $src = "$releaseDir\$dll"
             if (Test-Path $src) { Copy-Item $src $packageDir }
           }
 
           # 方案文件进 user-data/（首次启动部署到 %APPDATA%）；data/ 保持空，
           # 与 msi-build.ps1 / msix-bundle.ps1 的打包语义一致。
           New-Item "$packageDir\user-data" -ItemType Directory -Force | Out-Null
-          Copy-Item "target\release\user-data\*" "$packageDir\user-data" -Recurse -Force
-          Copy-Item "target\release\resources\*" "$packageDir\resources" -Recurse -Force
+          Copy-Item "$releaseDir\user-data\*" "$packageDir\user-data" -Recurse -Force
+          Copy-Item "$releaseDir\resources\*" "$packageDir\resources" -Recurse -Force
 
           # logos & manifest
           Copy-Item "crates\winxime-server\msix\assets\*" "$packageDir\assets"
@@ -182,82 +289,21 @@ jobs:
           $makeAppx = Get-ChildItem "$kitRoot\*\x64\MakeAppx.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
           if (-not $makeAppx) { Write-Error "MakeAppx.exe not found"; exit 1 }
 
-          if (-not (Test-Path "target\wix")) { New-Item "target\wix" -ItemType Directory -Force | Out-Null }
-          & $makeAppx pack /d $packageDir /p "target\wix\ximeyao-$ver-x86_64.msix" /l
+          if (-not (Test-Path "$targetDir\wix")) { New-Item "$targetDir\wix" -ItemType Directory -Force | Out-Null }
+          & $makeAppx pack /d $packageDir /p "$targetDir\wix\ximeyao-$ver-x86_64$flavor.msix" /l
           Remove-Item $packageDir -Recurse -Force
 
       - name: Upload MSI (Unsigned)
-        id: upload-msi
         uses: actions/upload-artifact@v4
         with:
-          name: Unsigned Installer (MSI)
-          path: target/wix/ximeyao-*.msi
+          name: XimeYao-MSI-${{ matrix.cell }}
+          path: ${{ matrix.target-dir }}/wix/ximeyao-*${{ matrix.flavor }}.msi
 
       - name: Upload MSIX (Unsigned)
-        id: upload-msix
         uses: actions/upload-artifact@v4
         with:
-          name: MSIX Package
-          path: target/wix/ximeyao-*.msix
-
-  # 纯 Rust 引擎（libxime）版本（`D-029`）。四条构建线里 CI 只跑这两条 CPU 线之一：
-  # CUDA 线要 CUDA 工具链，不在托管 runner 上跑。用**独立目标目录**，否则会把上面
-  # 打安装包用的 librime 版产物覆盖掉（同名 exe/dll）。
-  libxime:
-    name: Build (libxime engine)
-    runs-on: windows-2022
-    env:
-      CARGO_TARGET_DIR: target-libxime
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: libxime
-
-      - name: Build release (libxime)
-        run: cargo build --release --no-default-features --features "winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
-
-      # 测试也要按 libxime 编一遍：`vk_to_xk` 这类只在测试里出现的调用，默认线发现不了
-      # （本轮就踩到过 `xime_rime::vk_to_xk` 少了 `key::`，只有 test 目标报错）。
-      - name: Test (libxime)
-        run: cargo test --workspace --no-default-features --features "winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
-
-      # 回归防线：任何一处又把 `librime::` 直接引回来、或者 feature 转发漏了，
-      # 这里会立刻失败——否则「libxime 版」会悄悄把 C++ 引擎一起编进去。
-      - name: Assert C++ engine absent
-        shell: pwsh
-        run: |
-          # 用「列出整棵依赖树再找 librime」而不是 `cargo tree -i librime`：后者在
-          # 「没有这个包」时退出 1（正是我们要的结果），但 GitHub Actions 的 pwsh
-          # 外壳会在脚本末尾 `exit $LASTEXITCODE`，把那个 1 当成步骤失败（实测踩到）。
-          # 另外把 native stderr 与 ErrorActionPreference 解耦，避免 PS 5.1 上把
-          # cargo 的 warning 当终止错误。
-          $PSNativeCommandUseErrorActionPreference = $false
-          $tree = cargo tree -p winxime-server --no-default-features --features winxime-server/libxime -e features 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0) { Write-Error "cargo tree 失败（exit=$LASTEXITCODE）：$tree"; exit 1 }
-          if ($tree -match 'librime v\d') {
-            Write-Error "librime 仍在 libxime 依赖图里（feature 穿透漏了）"
-            exit 1
-          }
-          if (Test-Path "target-libxime\release\rime.dll") {
-            Write-Error "libxime 产物里出现了 rime.dll"
-            exit 1
-          }
-          Write-Host "OK: libxime 产物不含 C++ 引擎"
-
-      - name: Upload libxime build
-        uses: actions/upload-artifact@v4
-        with:
-          name: libxime-binaries
-          path: |
-            target-libxime/release/winxime-server.exe
-            target-libxime/release/winxime_tsf.dll
-            target-libxime/release/winxime-setup.exe
-            target-libxime/release/winxime-tsf-register.exe
+          name: XimeYao-MSIX-${{ matrix.cell }}
+          path: ${{ matrix.target-dir }}/wix/ximeyao-*${{ matrix.flavor }}.msix
 
   docs:
     name: Docs

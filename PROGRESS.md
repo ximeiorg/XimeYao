@@ -11,7 +11,7 @@
 
 ## 当前状态
 
-- 版本：0.5.0（`Cargo.toml` 的 `workspace.package.version`；2026-11-11 由 0.4.0 升，本批含候选栏几何 + 面板四项 + 三修复 + 品牌栏移除）
+- 版本：0.6.0（`Cargo.toml` 的 `workspace.package.version`；2026-12-15 随双 flavor 发布由 0.5.0 升，`D-030`；此前 v0.6.0 tag 打在 0.5.0 上，release 包名才是 0.5.0）
 - 分支：`main` 与 `origin/main`（fork `tiengming/XimeYao`）同步于 `a2e5604`；上游 `ximeiorg/XimeYao` 的 `main` 已是 `3473fef`（PR #28 已合并，含候选栏几何等一批与版本 0.5.0）；`tiengming` 对 `ximeiorg/XimeYao` 无 push 权限（只能走 PR）
 - 环境：Windows 11 专业版 10.0.26100 / rustc 1.98.0-nightly / node v24.22.1
 - 基线：build / clippy / test 三项 2026-11-16 实测通过（libximecore `64580b5` + xime-p2p `ca07a02` + 关于页顺序修复后：192 passed、1 ignored、0 failed，0 warning）
@@ -20,31 +20,13 @@
 
 ## 进行中
 
-- 2026-11-12 方案包安装/卸载 + 通知-UI 统一（U-32 / U-31）：代码与机检已完成，**脚本探针 18 项断言全通过**（`target/tmp/schema-probe/`，一次性产物），改动主体在上游 `libximecore`（`xime-config` + `xime-setup`），本仓经 `[patch]` 引入；**上游 PR #7 已提交（待合并）、实机验证待用户**；顺带把 aes-gcm 弃用与无 feature 编译失败也各开一个 PR（#8 / #9）。见 2026-11-12-schema-package-install-notify.md。
-- 候选栏批次（几何+面板四项+三修复+二级菜单定位+品牌栏移除）与 U-10 日志治理、U-28 上屏通知已于 2026-11-11 全部实机确认通过。
-- 构建警告已清零（上游 aes-gcm deprecated ×2 改 `Nonce` copy 填充、TSF 链接 LNK4104 ×4 以 `#![allow(linker_messages)]` 说明缘由关闭）；上游 `xime-plugin/src/cipher.rs` 改动已随上游 PR #8 提交。
-- 2026-11-13 issue 模板与远程 issue 登记（`D-012`）：`.github/ISSUE_TEMPLATE/` 四份文件已写好（`bug_report.yml` / `feature_request.yml` / `question.yml` / `config.yml`），YAML 解析自检通过；远程 5 个 issue 已映射为 U-33~U-37 进未决表；决策与证据档案已写；**上游 PR `ximeiorg/XimeYao#31` 已合并（`cb111f4`，CI Docs + Build 双绿），三个表单已在仓库 Issues → New issue 页生效**（用户截图确认：功能建议 / 使用问题 / Blank issue / 两个 contact link 均出现）。
-- 2026-11-13 issue 表单缺失修复（`D-013`）：PR #31 合并后用户截图显示「缺陷反馈（Bug）」表单整份不出现且仓库无报错；根因是 `logs` 字段的 `placeholder:` 写在了 `attributes:` 外面（元素级），GitHub 整份表单校验后静默丢弃。已把 `placeholder:` 移回 `attributes:`，新增零依赖机检 `scripts/issueform-check.mjs` 并接入 CI `docs` job（负向测试能复现原缺陷）；**上游 PR `ximeiorg/XimeYao#32` 已合并为 `f1f18e3`（CI Docs + Build 双绿），待用户在 New issue 页确认「缺陷反馈（Bug）」出现**。
-- 2026-11-13 远程 issue 取证（U-33 ~ U-37）：读代码 + 读本机 `%APPDATA%\Xime\rime` 现场，对 5 个远程 issue 逐条给出取证结论（数字键归属、`/zrm` 的 lua 依赖与 `ENABLE_EXTERNAL_PLUGINS=OFF`、空格/回车由方案自带按键绑定决定），把未决表「处置」列从假设方向改成结论；**第四轮按用户放行，5 条回复与标签已全部发布**（#29 `bug`、#30/#27/#12/#11 `question`）。
-- 2026-11-13 默认构建启用 lua + 方案包 custom 补丁平铺 + 关于页版本号修复（`D-015`）：三处都是真实缺陷，**两处在上游 libximecore**（PR #10：`librime-sys2/build.rs` 自动拉 rime-lua + `xime-setup/state.rs` 安装时把 `custom/<schema>.custom.yaml` 平铺到 rime 根目录；PR #11：`xime-config` 元数据允许在读到默认值后再注入），**一处在本仓**（`winxime-setup/src/main.rs` 先注入元数据后初始化日志）+ 依赖 rev 升到上游 main `e813762`；本仓 build/clippy/test 三项全绿（192 passed、0 warning），上游两个 crate 的回归测试全通过。
-- 2026-11-16 上游两个 PR 已合并 + 本仓升 rev + 发 PR（`D-015` / `D-016`）：**`ximeiorg/libximecore#10`（lua + custom 平铺）与 `#11`（元数据）均已合并**，上游 main 头为 `64580b5`，本仓 8 个 core 依赖已升到该 rev（`Cargo.lock` 在移走本地 `[patch]` 的状态下重生成，git source 完整）；本仓 build/clippy/test 三项全绿（192 passed、0 warning）；**上游 PR `ximeiorg/XimeYao#34` 已创建**（关于页版本号修复 + rev 升级 + xime-p2p 协议 v2 + docs 首次随代码上上游）。
-
-- 2026-12-12 托盘图标换版（`D-024`）：状态字形从「中 / EN」改成「中 / 英」（CJK 单字在 16px 下比两个拉丁字母可辨），颜色承担状态+品牌（中文 `#FFC53D`/`#BF6A00`，英文 `#E4E4E7`/`#3F3F46`，深浅主题各一套），每个 `.ico` 从单帧 32px 改为 **6 帧 16/20/24/32/40/48**（4,286 B → 26,054 B）。`cargo build` 0、`winxime-server` 185 passed。**实机效果待看**（任务栏 100%/125%/150% 缩放、深浅主题）。
-- 2026-12-12 方案文件 `rime-wubi` 去掉 submodule，改为构建时下载（`D-027`）：新 `scripts/fetch-rime-wubi.ps1` 按固定提交 `a9d394b6` 从 codeload 下 zip 解到 `rime-wubi\`，**两级缓存**（目录里的 `.fetched-commit` 命中即零网络，0.3s；下载过的 zip 落 `%LOCALAPPDATA%\Xime\cache\rime-wubi-<sha>.zip`，目录被删时 0.8s 本地解、不联网），CI 另配 `actions/cache`（键带提交号）；`msix-bundle.ps1` / `msi-build.ps1` 缺目录时以独立进程调用该脚本（避免脚本里的 `exit` 连带结束宿主），CI 去掉 `submodules: recursive` 改用同一脚本；`.gitmodules` 与 gitlink 已删除、`/rime-wubi/` 进 `.gitignore`。顺带修掉两处让 CI 的 MSI 作业必挂的断点：`main.wxs` 删掉早已不存在的 4 个 sherpa 运行库组件（`LGHT0103`）、`msi-build.ps1` 里从未定义的 `$librimeRoot` 改成从 `cargo metadata` 推导。验证：干净状态打包 6.9s（走缓存）→ `Packing 42 file(s)`，第二次 6.5s；包内 21 个方案文件；`msi-build.ps1` 出 MSI 且 `msiexec /a` 解包含 `wubi86.dict.yaml` 等 40 个文件。
-- 2026-12-12 修「装好了却用不了」（`D-026`）：根因是 `winxime-server.exe` 每次启动都自注册 TSF，把**自己所在的暂存目录**写进 `InprocServer32`（`DllRegisterServer` 取的是模块路径），清理 `XimeYao\target` 之后注册表就指向一个已删除的 DLL；顺带 `RegisterProfile` 把 `Enable` 重置。改成：System32 里已有安装版 DLL 时**启动完全不碰注册**，注册只由 `rebuild.ps1` Step 3b 做，且 Step 3b 失败即 `exit 1`、成功后再自检 `InprocServer32` 指向的真实文件与 `Enable=1`，并把 `InprocServer32` 显式钉成 System32 路径。实测：重建后 `InprocServer32=C:\WINDOWS\System32\winxime_tsf.dll`、HKLM/HKCU `Enable=1`、server 日志出现「跳过自注册」，语言列表可见。
-- 2026-12-12 修打包脚本三处硬故障（`D-025`）：① `rebuild.ps1`/`msix-bundle.ps1` 不再用 `cargo metadata` 算 target 目录（提权实例里算出来是仓库内 `target\`，导致"构建写 D:\cargo-target、暂存去 XimeYao\target 找"），改为读 `CARGO_TARGET_DIR`/`~/.cargo/config.toml` 的 `[build] target-dir` 并在构建前写回环境变量强制给 cargo；② Step 1.5 不再硬依赖 sherpa 运行库（语音后端已是 candle，改成读 exe 导入表判断）；③ `MakeAppx pack` 补 `/o`（否则第二次打包会停下来等"是否覆盖"，脚本里表现为无限挂起）。新增 `scripts/fix-lock.ps1` 复原被 `[patch]` 抹掉的锁文件 git source。
-- 2026-12-12 换用「曜」新版图标（远程 #38，`D-023`）：取 issue 附件 `yao-icons.zip`，配色用 `current`（旧版琥珀 `#FFC53D`）。`resources/icon.ico` 重做成 8 帧（16/32/48/64 用设计师原生帧，24/40/128/256 由 1024 缩放为 **DIB 帧**——PNG 压缩帧在 GDI+ 里取不到 256，会静默回落 64）；MSIX 三个 logo 由 1024 重生成；`icon_dark.svg` 换成新矢量源；`winxime-setup/build.rs` 补 `rerun-if-changed`（否则换图标后 cargo 复用旧 exe，图标"改了不生效"）。**托盘图标未动**：新包素材是 macOS 模板图，16px 下字形糊且不带中/英状态，需要设计师补一版。见 2026-12-12-icon-v1.md。
-- 2026-12-12 依赖 rev 升级（`D-022`）：`a4bf08a` → **`0cf9d76`**。`main` 的 `698b9a5` 在 Windows 上编不过（`xime-rime` 新增 `key.rs` 用 `windows::Win32::...` 却没声明依赖），已按用户要求**修在上游**：一行 target-gated 依赖，推送分支并开 **`ximeiorg/libimedesktop#13`**；本仓先钉修复提交。`cargo build` / `test`（205 passed）/ `clippy`（本仓 0 lint）全绿，`Cargo.lock` 只动 9 行 `source` + 3 行依赖边。见 2026-12-12-dep-rev-upgrade.md。**PR #13 合并后需把 rev 改钉 main 的合并提交，并同步本地克隆。**
-- 2026-12-14 实机故障「装好了却只能打英文」（`D-028`）：TSF 前端完好、引擎进程不在（`Run\XimeServer` 指向已删除的 `C:\Program Files\Xime\`，暂存目录 12/12 11:35 被改名），重启后无人启动 server。修法：TSF 侧自愈（后台拉起 + 注册表权威路径 `HKLM\SOFTWARE\Xime\ServerPath` + 单飞/冷却 + 按键路径不再每键阻塞 1 秒），`rebuild.ps1` 与 `main.wxs` 补写该值。见 2026-12-14-engine-missing-self-heal.md。**机检全绿（build 0 / clippy 本仓 0 lint / test 209 passed、1 ignored），实机四条验收待用户。**
-- 2026-12-14 双引擎构建（`D-029`）：`winxime-server` 63 处、`winxime-tsf` 7 处直连 `librime::` 全部改走 `xime_rime::`（键码用 `xime_rime::key`），删掉两个 C++ 直接依赖；三个 crate 加 `librime`/`libxime` 三件套 feature，workspace 依赖统一 `default-features = false`；`dict_op_reason` 改 `impl Debug` 关键字分类；依赖 rev 升 `64d82d05`、锁文件同步（getrandom 0.4.4 / rusqlite 0.44）。**两个 flavor 均 `cargo check`/`cargo test`（各 209 passed）通过，libxime 下 `cargo tree -i librime` 已无该包（C++ 彻底甩掉）**；新增 `build-matrix.ps1`（CPU 两条线实跑成功，产物在 `<target>\matrix\`）；CI 新增 `libxime` job（独立 target + 按 libxime 跑测试 + 断言无 C++ 引擎，**未在 GitHub 上跑过**）。打包按 flavor 拆分未做。
-- 2026-12-12 依赖升到 `a4bf08a` 后**本仓其实编译不过**（上游 `AppMetadata` 新增必填字段 `data_dir_name`，本仓两处构造都没给），已补 `data_dir_name: "Xime"`（`D-021`）。顺带补齐本机构建链：Boost 1.89 解到 `libimedesktop\librime\deps\boost-1.89.0`、`librime` 的 6 个 deps 子模块已 init。**现在 `cargo build --quiet` = 0、`cargo test --workspace` 205 passed（1 ignored）、`cargo clippy --workspace --all-targets` 本仓 0 lint。**
-- 2026-12-12 cargo 目标目录统一（`D-020`）：全局 `~/.cargo/config.toml` 加 `[build] target-dir = "D:\cargo-target"`，本机所有 Rust 仓库共用一个目标目录（相同依赖只存一份；实测 `ximed`/`libimedesktop`/`spot`/`xime-wayland` 全部解析到该目录）；CUDA 分包用兄弟目录 `D:\cargo-target-cuda`。5 个打包/卸载脚本里的发布产物路径（`release`/`wix`/`msix-pkg`）改为向 `cargo metadata` 要 `target_directory`，无全局配置时回落仓库内 `target\`（CI 不用改）。见 2026-12-12-shared-cargo-target.md。**旧的分散 target 约 108 GB 待用户决定是否删除**；`cargo build` 目前仍卡在既有环境缺口「Boost 1.89 未安装」。
-- 2026-12-12 远程 #42「按 Win 键打出中文标点」定位并修复（`D-019`）：根因是 `librime::vk_to_xk` 对未登记 VK **原值回退**，`0x5B`–`0x5F` 恰好是 X11 的 `[ \ ] _`，被方案 punctuator 转成中文标点；同类还有 `VK_SNAPSHOT`/`VK_INSERT`/`VK_HELP`/`VK_SEPARATOR` 与 0xA0–0xFF 整段（Latin-1 keysym 区）。修法不是补黑名单，而是加**能力判据** `should_send_to_rime()`：只送 librime 真认识的键（身份映射仅放行空格与数字 0–9，另显式放行内部协议键 `VK_F24`），其余交还宿主。三个新单测钉住「该挡的挡住 / 该送的送进 / 送进去的必须可解释」。见 2026-12-12-win-key-punct.md。**`cargo build`/`test` 未在本会话执行**（沙箱禁止构建脚本在 workspace 外写），待用户跑。
-- 2026-12-12 上游仓更名 `libximecore` → `libimedesktop`（`D-018`）：8 个 core 依赖 URL 换新仓、**rev 不动**（`a4bf08a`）；`Cargo.lock` 只改 9 行 `source`（`cargo update -p` 逐个重指后，手工回退 `cargo update` 顺手做的两次 `windows-sys` 降级，保证 diff 无版本噪声）；本地 `.cargo/config.toml` 的 `[patch]` **key 同步换新 URL**（key 与 `Cargo.toml` 不逐字一致时 cargo 静默回落远端），路径指向新克隆并检出同 rev，删掉已不存在的 `xime-ipc` / `xime-speech`、补 `xime-infer` / `xime-speech-service`；`rebuild.ps1` / `msi-build.ps1` 的 lua 插件目录探测改为「先 `libimedesktop` 后 `libximecore`」，未改名旧 clone 仍可用。见 2026-12-12-dependency-repo-rename.md。
+- 2026-12-15 CI 四条线矩阵 + release 双 flavor（`D-030`）：build job 改 matrix（librime/libxime × CPU/CUDA 四格，各格独立目标目录 + flavor 后缀），libxime 格也打 MSI/MSIX（`main.wxs` 加 `WithRimeDll` / `WithCudaProviderDll` 开关，libxime 不打 `rime.dll`；CUDA 格用 `Jimver/cuda-toolkit` 钉 13.2.0 装 toolkit），artifact `XimeYao-MSI/MSIX-<cell>`，release 按 pattern 全量下载；版本升 0.6.0；用户放行直推上游 + 强覆盖 v0.6.0 tag。**验收**：release 有 8 安装包 + 8 sha256（四 flavor × MSI/MSIX）、CUDA 格 nvcc 13.2 / `CUDA_PATH` 正常、libxime 包无 `rime.dll`；旧的 0.5.0 命名资产消失。
 
 ## 已完成
 
 历史记录（含 2026-11-09 审计整改批次、2026-11-10 P5/P1b/P2P 链路、2026-11-11 候选栏几何与面板四项、U-10/U-28）不再在本文件逐条罗列，历史验证档案已按用户要求于 2026-12-14 删除，不再单独归档。
+
+- 2026-12-15 CI 四条线矩阵 + release 双 flavor（`D-030`）：代码 + 文档完成（matrix 四格、flavor 后缀打包、`WithRimeDll` / `WithCudaProviderDll` 开关、版本 0.6.0）；doccheck / refcheck 双绿；**CI 试跑与实机安装待验收**（见「进行中」）。
 
 ## 未决
 
@@ -93,10 +75,9 @@
 
 ## 下一步
 
-- **双引擎四条线的打包收尾（`D-029`）**：`build-matrix.ps1` 已能产出四条线二进制（`<target>\matrix\<engine>-<accel>\`）；还差 `rebuild.ps1 -Engine`、暂存目录/MSIX/MSI 清单按 flavor 生成、libxime 版不打 `rime.dll`；CUDA 两条线未实跑（需 CUDA 环境）。
+- **四条线双 flavor 发布验收（`D-029` → `D-030`）**：CI 侧已完成，tag 推送即出包。验收：① release 有 8 安装包 + 8 sha256（四 flavor × MSI/MSIX），CUDA 格 nvcc 13.2 / `CUDA_PATH` 正常，libxime 包无 `rime.dll`；② 实机装 libxime 版走一遍输入/候选/词典（两条引擎线用户数据不互通，别共用 %APPDATA%\Xime）；③ 本地脚本 flavor 化：`rebuild.ps1 -Engine`、`msi-build.ps1` / `msix-bundle.ps1` 按 flavor 的目标目录与命名（`-Gpu` 还带 sherpa 时代残留：SHERPA_ONNX_LIB_DIR 探测）；④ 商店凭据 secrets（AppPackage / AppMetadataAutoUpdate 败在「Reconfigure store credentials」）。
 - **U-40 实机验收（`D-028`）**：`.\rebuild.ps1`（管理员，会写 `ServerPath` 并重注册 System32 DLL）后按 2026-12-14-engine-missing-self-heal.md 第 5 节四条走；通过后把本机改成 MSI 安装版（`.\msi-build.ps1` → `msiexec /i`），顺带覆盖两条指向死路径的 `Run` 键。
 - 输入功能批次第一批：U-25 简繁转换（librime opencc 大概率原生）→ U-18 五笔整句开关 → U-23 反查（schema 配置批）；或 U-8/U-17 关于页文案（等用户给具体文字）。
-- **0.5.0 发布**：上游 `ximeiorg/libximecore#10`（lua + custom 平铺）与 `#11`（元数据）**已合并**，本仓 rev 已升到 `64580b5`，发布包会带 lua；上游 PR `ximeiorg/XimeYao#34` 的 **CI 已双绿（Build + Docs success）**，等上游合并后即可打 `v0.5.0` tag 触发 Release Build 流水线。关于页版本号显示 0.5.0 需用户实机确认。
 - 本批代码与文档改动走 PR 送上上游 `ximeiorg/XimeYao`（本机账号对上游有 push 权限，但按约定仍走 PR）；PR 合入后再按上面的条件升一次 rev 发 0.5.0。
 - 剪贴板直连与设备关联因 xime-p2p 升级需要实机复测一次（两台机器）。
 - 远程 issue 回复已发出，等用户回话：#30 等三个问题的答案、#27 等版本与「预期/动作/实际」、#29 等万象版本与复测结果。

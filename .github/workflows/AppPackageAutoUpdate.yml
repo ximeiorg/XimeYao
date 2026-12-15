@@ -25,10 +25,12 @@ jobs:
         shell: pwsh
         run: msstore reconfigure --tenantId ${{ secrets.AZURE_AD_TENANT_ID }} --sellerId ${{ secrets.SELLER_ID }} --clientId ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }} --clientSecret ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
 
+      # D-030：artifact 按 flavor 命名（XimeYao-MSI/MSIX-<engine>-<accel>）。
+      # 商店只发默认引擎线（librime × CPU）；libxime 版进商店是后话。
       - name: Download MSIX
         uses: actions/download-artifact@v4
         with:
-          name: MSIX Package
+          name: XimeYao-MSIX-librime-cpu
           path: dist
 
       - name: Publish App package
