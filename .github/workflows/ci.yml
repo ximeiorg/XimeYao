@@ -35,6 +35,7 @@ jobs:
             flavor: ""
             cargo-features: ""
             with-rime-dll: 1
+            cuda-compute-cap: ""
           - cell: libxime-cpu
             engine: libxime
             accel: cpu
@@ -42,6 +43,7 @@ jobs:
             flavor: "-libxime"
             cargo-features: "--no-default-features --features winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
             with-rime-dll: 0
+            cuda-compute-cap: ""
           - cell: librime-cuda
             engine: librime
             accel: cuda
@@ -49,6 +51,7 @@ jobs:
             flavor: "-cuda"
             cargo-features: "--features winxime-server/speech-cuda"
             with-rime-dll: 1
+            cuda-compute-cap: "80"
           - cell: libxime-cuda
             engine: libxime
             accel: cuda
@@ -56,8 +59,16 @@ jobs:
             flavor: "-cuda-libxime"
             cargo-features: "--no-default-features --features winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime,winxime-server/speech-cuda"
             with-rime-dll: 0
+            cuda-compute-cap: "80"
     env:
       CARGO_TARGET_DIR: ${{ matrix.target-dir }}
+      # candle-kernels 的 build.rs 编 .cu 内核时用 nvidia-smi 探测 compute
+      # capability（cudaforge::detect_compute_cap 先读这个环境变量），托管
+      # runner 没有 GPU，不钉就 ComputeCapDetectionFailed（首跑踩到）。80 =
+      # Ampere，是 candle-kernels 探测失败时的自身回落默认；主内核走 PTX、
+      # 新卡 JIT 覆盖，只有 moe 静态库是 sm_80 SASS。CPU 格不编
+      # candle-kernels，空值无害。
+      CUDA_COMPUTE_CAP: ${{ matrix.cuda-compute-cap }}
     steps:
       - uses: actions/checkout@v4
 
@@ -89,6 +100,7 @@ jobs:
       # 也是该 action 的默认值。**不需要 cuDNN**（candle-core 的 `cudnn` 是 opt-in
       # feature，xime-infer 只开 `cuda`）；**runner 也不需要 GPU**——只编不跑，
       # 「CUDA 13 运行库」的要求留在目标机（speech::cuda_runtime_ready 探测）。
+      # compute capability 另由 job env 的 CUDA_COMPUTE_CAP 钉住（见下）。
       - name: Install CUDA toolkit
         if: matrix.accel == 'cuda'
         uses: Jimver/cuda-toolkit@v0.2.35
@@ -163,7 +175,11 @@ jobs:
           # 另外把 native stderr 与 ErrorActionPreference 解耦，避免 PS 5.1 上把
           # cargo 的 warning 当终止错误。
           $PSNativeCommandUseErrorActionPreference = $false
-          $tree = cargo tree -p winxime-server ${{ matrix.cargo-features }} -e features 2>&1 | Out-String
+          # --workspace 而不是 -p winxime-server：cargo-features 里有
+          # winxime-tsf / winxime-setup 的限定 feature，-p 单包下 cargo 报
+          # 「does not contain these features」（exit 101，首跑踩到）；
+          # 全 workspace 正是 cargo build 实际解的图。
+          $tree = cargo tree --workspace ${{ matrix.cargo-features }} -e features 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { Write-Error "cargo tree 失败（exit=$LASTEXITCODE）：$tree"; exit 1 }
           if ($tree -match 'librime v\d') {
             Write-Error "librime 仍在 libxime 依赖图里（feature 穿透漏了）"
