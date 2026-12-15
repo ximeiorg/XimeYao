@@ -36,6 +36,7 @@ jobs:
             cargo-features: ""
             with-rime-dll: 1
             cuda-compute-cap: ""
+            cl-flags: ""
           - cell: libxime-cpu
             engine: libxime
             accel: cpu
@@ -44,6 +45,7 @@ jobs:
             cargo-features: "--no-default-features --features winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime"
             with-rime-dll: 0
             cuda-compute-cap: ""
+            cl-flags: ""
           - cell: librime-cuda
             engine: librime
             accel: cuda
@@ -52,6 +54,7 @@ jobs:
             cargo-features: "--features winxime-server/speech-cuda"
             with-rime-dll: 1
             cuda-compute-cap: "80"
+            cl-flags: "/Zc:preprocessor"
           - cell: libxime-cuda
             engine: libxime
             accel: cuda
@@ -60,6 +63,7 @@ jobs:
             cargo-features: "--no-default-features --features winxime-server/libxime,winxime-tsf/libxime,winxime-setup/libxime,winxime-server/speech-cuda"
             with-rime-dll: 0
             cuda-compute-cap: "80"
+            cl-flags: "/Zc:preprocessor"
     env:
       CARGO_TARGET_DIR: ${{ matrix.target-dir }}
       # candle-kernels 的 build.rs 编 .cu 内核时用 nvidia-smi 探测 compute
@@ -69,6 +73,12 @@ jobs:
       # 新卡 JIT 覆盖，只有 moe 静态库是 sm_80 SASS。CPU 格不编
       # candle-kernels，空值无害。
       CUDA_COMPUTE_CAP: ${{ matrix.cuda-compute-cap }}
+      # CUDA 13.2 的 CCCL 头（cuda/std/__cccl/preprocessor.h）要求 MSVC 标准
+      # 兼容预处理器；nvcc 宿主编译默认传统模式 → C1189 fatal error（二跑
+      # 踩到，include 了 cuda/std 的 reduce.cu 中招）。cl.exe 启动时读 _CL_
+      # 并追加到命令行，nvcc 的子进程继承。只给 CUDA 格；CPU 格保持传统
+      # 预处理器，已知好的线零回归。
+      _CL_: ${{ matrix.cl-flags }}
     steps:
       - uses: actions/checkout@v4
 

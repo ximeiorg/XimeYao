@@ -20,7 +20,7 @@
 
 ## 进行中
 
-- 2026-12-15 CI 四条线矩阵 + release 双 flavor（`D-030`）：build job 改 matrix（librime/libxime × CPU/CUDA 四格，各格独立目标目录 + flavor 后缀），libxime 格也打 MSI/MSIX（`main.wxs` 加 `WithRimeDll` / `WithCudaProviderDll` 开关，libxime 不打 `rime.dll`；CUDA 格用 `Jimver/cuda-toolkit` 钉 13.2.0 装 toolkit），artifact `XimeYao-MSI/MSIX-<cell>`，release 按 pattern 全量下载；版本升 0.6.0；用户放行直推上游 + 强覆盖 v0.6.0 tag。**验收**：release 有 8 安装包 + 8 sha256（四 flavor × MSI/MSIX）、CUDA 格 nvcc 13.2 / `CUDA_PATH` 正常、libxime 包无 `rime.dll`；旧的 0.5.0 命名资产消失。首跑（run 49487652544）：librime-cpu + Docs 绿；两个 CUDA 格败于 candle-kernels 的 nvidia-smi 探测（修：job env `CUDA_COMPUTE_CAP=80`），libxime-cpu 败于 Assert 步 `cargo tree -p winxime-server` exit 101（修：`--workspace`）。**二跑待收**。
+- 2026-12-15 CI 四条线矩阵 + release 双 flavor（`D-030`）：build job 改 matrix（librime/libxime × CPU/CUDA 四格，各格独立目标目录 + flavor 后缀），libxime 格也打 MSI/MSIX（`main.wxs` 加 `WithRimeDll` / `WithCudaProviderDll` 开关，libxime 不打 `rime.dll`；CUDA 格用 `Jimver/cuda-toolkit` 钉 13.2.0 装 toolkit），artifact `XimeYao-MSI/MSIX-<cell>`，release 按 pattern 全量下载；版本升 0.6.0；用户放行直推上游 + 强覆盖 v0.6.0 tag。**验收**：release 有 8 安装包 + 8 sha256（四 flavor × MSI/MSIX）、CUDA 格 nvcc 13.2 / `CUDA_PATH` 正常、libxime 包无 `rime.dll`；旧的 0.5.0 命名资产消失。首跑（run 49487652544）：librime-cpu + Docs 绿；两个 CUDA 格败于 candle-kernels 的 nvidia-smi 探测（修：job env `CUDA_COMPUTE_CAP=80`），libxime-cpu 败于 Assert 步 `cargo tree -p winxime-server` exit 101（修：`--workspace`）。二跑（run 49494607071）：PTX 11/11 编过，CUDA 格又撞 CCCL 的 C1189——CUDA 13.2 头要求 `/Zc:preprocessor`，nvcc 宿主编译传统模式（修：matrix `cl-flags` → `_CL_=/Zc:preprocessor`，仅 CUDA 格）。**三跑待收**。
 
 ## 已完成
 
