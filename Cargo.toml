@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.6.1"
 edition = "2021"
 authors = ["Kor1 <kingzcheung@gmail.com>"]
 license = "GPL-3.0-or-later"
@@ -28,16 +28,16 @@ repository = "https://github.com/ximeiorg/XimeYao"
 # 当前固定的 rev 对应：xime-rime 合并 macOS 实现后、xime-ipc 删除、xime-speech
 # 早已移除、语音内核统一到 candle（xime-infer + xime-speech-service）。
 # 本地开发时仍可用 .cargo/config.toml 的 [patch] 覆盖成工作副本。
-librime = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "64d82d05c89035ca08ee2264b942ed96af52b13b", package = "librime" }
-librime-sys2 = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "64d82d05c89035ca08ee2264b942ed96af52b13b", package = "librime-sys2" }
-xime-config = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "64d82d05c89035ca08ee2264b942ed96af52b13b", package = "xime-config", default-features = false }
-xime-rime = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "64d82d05c89035ca08ee2264b942ed96af52b13b", package = "xime-rime", default-features = false }
-xime-setup-lib = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "64d82d05c89035ca08ee2264b942ed96af52b13b", package = "xime-setup-lib", default-features = false }
-xime-plugin = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "64d82d05c89035ca08ee2264b942ed96af52b13b", package = "xime-plugin" }
+librime = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "f572e919a6a3f77bae38f41ac476303b70cb5e94", package = "librime" }
+librime-sys2 = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "f572e919a6a3f77bae38f41ac476303b70cb5e94", package = "librime-sys2" }
+xime-config = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "f572e919a6a3f77bae38f41ac476303b70cb5e94", package = "xime-config", default-features = false }
+xime-rime = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "f572e919a6a3f77bae38f41ac476303b70cb5e94", package = "xime-rime", default-features = false }
+xime-setup-lib = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "f572e919a6a3f77bae38f41ac476303b70cb5e94", package = "xime-setup-lib", default-features = false }
+xime-plugin = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "f572e919a6a3f77bae38f41ac476303b70cb5e94", package = "xime-plugin" }
 
 # 本地语音推理内核（candle）：与 macOS 同一套（见 winxime-speech）。
-xime-infer = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "64d82d05c89035ca08ee2264b942ed96af52b13b", package = "xime-infer" }
-xime-speech-service = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "64d82d05c89035ca08ee2264b942ed96af52b13b", package = "xime-speech-service" }
+xime-infer = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "f572e919a6a3f77bae38f41ac476303b70cb5e94", package = "xime-infer" }
+xime-speech-service = { git = "https://github.com/ximeiorg/libimedesktop.git", rev = "f572e919a6a3f77bae38f41ac476303b70cb5e94", package = "xime-speech-service" }
 
 # libximep2p — 局域网直连传输层（剪贴板同步用），rev 与 xime-setup 的 pair-page 一致。
 xime-p2p = { git = "https://github.com/ximeiorg/libximep2p.git", rev = "ca07a02c73edcb56fefb4aaf7eda45d6c720a24f" }
