@@ -1182,6 +1182,23 @@ impl XimeTextService_Impl {
                 "process_key_event: vk={} xk={} up={} handled={} composing={}",
                 code, xk, is_up, response.success, output.composing
             );
+            // 万象拼音等方案的 Lua 处理器会在空闲态也把 BackSpace 标成已接受
+            // （libxime 返回 success=true），但实际上没有组词、候选或上屏文本。
+            // 此时若宿主侧也没有 composition，就必须把退格还给应用去删已有文本；
+            // 否则退格被输入法吞掉，表现为打字后按退格没反应。
+            // 正在组词（含删掉最后一个编码字符、引擎刚变为非组词）时仍由输入法
+            // 消费并更新/结束 composition，绝不能穿透去误删已经上屏的内容。
+            if should_passthrough_idle_backspace(
+                code,
+                is_up,
+                response.success,
+                output.commit.is_some(),
+                output.composing,
+                self.is_composing(),
+            ) {
+                trace!("  -> idle Backspace handled without output: pass through to host");
+                return false;
+            }
             if response.success {
                 self.set_composing(output.composing);
                 if let Some(ctx) = context {
@@ -2183,6 +2200,29 @@ fn rejected_key_ends_composition(
     !is_up && status_present && !engine_composing && local_composing
 }
 
+/// 空闲态的退格是否应交还宿主。
+///
+/// 某些方案（实测万象拼音 + libxime）在没有任何组词时也把 BackSpace 裁决为
+/// `success=true`，但响应里既没有 commit，也没有 composing。TSF 若照单吃掉，
+/// 应用永远收不到退格。只有「按下」「双方都不在组词」「没有上屏文本」同时成立
+/// 才放行；删掉最后一个组词字符的那次 BackSpace 仍由输入法消费（此刻本地还
+/// 挂着 composition，`local_composing` 为 true）。
+fn should_passthrough_idle_backspace(
+    vk: u16,
+    is_up: bool,
+    response_success: bool,
+    has_commit: bool,
+    engine_composing: bool,
+    local_composing: bool,
+) -> bool {
+    vk == VK_BACK.0
+        && !is_up
+        && response_success
+        && !has_commit
+        && !engine_composing
+        && !local_composing
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2316,5 +2356,40 @@ mod tests {
         assert!(!rejected_key_ends_composition(false, true, true, true));
         // 宿主本来就没挂着 composition。
         assert!(!rejected_key_ends_composition(false, true, false, false));
+    }
+
+    /// 回归：空闲态退格即使被引擎标成 handled，也必须还给宿主去删已有文本。
+    #[test]
+    fn idle_backspace_passes_through_when_engine_handles_without_output() {
+        assert!(should_passthrough_idle_backspace(
+            0x08,  // VK_BACK
+            false, // key-down
+            true,  // libxime + 万象拼音在空闲态仍返回 success=true
+            false, // 没有上屏文本
+            false, // 引擎不在组词
+            false, // TSF 本地也没有 composition
+        ));
+    }
+
+    /// 放行只限空闲按下：组词中的退格、刚删完最后一个编码字符的那次退格、
+    /// 有上屏文本、抬起事件以及其它按键都不能被误判成空闲退格。
+    #[test]
+    fn only_idle_backspace_down_without_output_passes_through() {
+        let base = |vk: u16, is_up: bool, success: bool, commit: bool, engine: bool, local: bool| {
+            should_passthrough_idle_backspace(vk, is_up, success, commit, engine, local)
+        };
+        // 仍在组词（如 wq → w）：输入法消费并更新 preedit。
+        assert!(!base(0x08, false, true, false, true, true));
+        // 刚删掉最后一个编码字符（w → 空）：本地还挂 composition，要由输入法收尾，
+        // 不能穿透去删掉上屏内容。
+        assert!(!base(0x08, false, true, false, false, true));
+        // 有上屏文本时必须走提交流程，不能把退格交给宿主。
+        assert!(!base(0x08, false, true, true, false, false));
+        // 引擎未接受（普通空闲态）：原逻辑本来就交还宿主。
+        assert!(!base(0x08, false, false, false, false, false));
+        // 抬起事件仍由输入法吃掉，避免把无配对的 key-up 漏给应用。
+        assert!(!base(0x08, true, true, false, false, false));
+        // 其它按键即使同样无输出，也不能套用退格放行规则（可能被方案绑为快捷键）。
+        assert!(!base(0x77, false, true, false, false, false)); // 'w'
     }
 }

@@ -86,7 +86,6 @@ dependencies = [
 [[package]]
 name = "algo"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "config",
  "engine",
@@ -244,7 +243,6 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 [[package]]
 name = "api"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "algo",
  "config",
@@ -1187,7 +1185,6 @@ dependencies = [
 [[package]]
 name = "common"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 
 [[package]]
 name = "compact_str"
@@ -1233,7 +1230,6 @@ dependencies = [
 [[package]]
 name = "config"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "serde-saphyr",
  "serde_json",
@@ -1787,7 +1783,6 @@ dependencies = [
 [[package]]
 name = "dict"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "algo",
  "common",
@@ -2024,7 +2019,6 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 [[package]]
 name = "engine"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "config",
 ]
@@ -2570,7 +2564,6 @@ dependencies = [
 [[package]]
 name = "gears"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "algo",
  "config",
@@ -3805,7 +3798,6 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 [[package]]
 name = "levers"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "config",
  "dict",
@@ -5094,7 +5086,6 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "plugin-correction"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "algo",
  "dict",
@@ -5105,7 +5096,6 @@ dependencies = [
 [[package]]
 name = "plugin-lua"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "algo",
  "config",
@@ -5120,7 +5110,6 @@ dependencies = [
 [[package]]
 name = "plugin-octagram"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "config",
  "engine",
@@ -5130,7 +5119,6 @@ dependencies = [
 [[package]]
 name = "plugin-predict"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "storage",
 ]
@@ -5138,7 +5126,6 @@ dependencies = [
 [[package]]
 name = "plugin-t9"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "chrono",
  "config",
@@ -6871,7 +6858,6 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 [[package]]
 name = "storage"
 version = "0.1.0"
-source = "git+https://github.com/ximeiorg/libxime.git?rev=c9fdb34dc8c35c1011864206a3650cc0b2d5d665#c9fdb34dc8c35c1011864206a3650cc0b2d5d665"
 dependencies = [
  "engine",
  "memmap2",
@@ -8821,7 +8807,7 @@ checksum = "d135d17ab770252ad95e9a872d365cf3090e3be864a34ab46f48555993efc904"
 
 [[package]]
 name = "winxime-ipc"
-version = "0.5.0"
+version = "0.6.1"
 dependencies = [
  "interprocess",
  "serde",
@@ -8831,7 +8817,7 @@ dependencies = [
 
 [[package]]
 name = "winxime-server"
-version = "0.5.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "bzip2-rs",
@@ -8862,7 +8848,7 @@ dependencies = [
 
 [[package]]
 name = "winxime-setup"
-version = "0.5.0"
+version = "0.6.1"
 dependencies = [
  "tracing",
  "windows 0.62.2",
@@ -8875,7 +8861,7 @@ dependencies = [
 
 [[package]]
 name = "winxime-speech"
-version = "0.5.0"
+version = "0.6.1"
 dependencies = [
  "thiserror 2.0.21",
  "tracing",
@@ -8885,7 +8871,7 @@ dependencies = [
 
 [[package]]
 name = "winxime-tsf"
-version = "0.5.0"
+version = "0.6.1"
 dependencies = [
  "chrono",
  "tracing",
@@ -8899,7 +8885,7 @@ dependencies = [
 
 [[package]]
 name = "winxime-tsf-register"
-version = "0.5.0"
+version = "0.6.1"
 dependencies = [
  "windows 0.62.2",
  "windows-core 0.62.2",
