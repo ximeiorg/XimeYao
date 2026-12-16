@@ -8,8 +8,8 @@ body:
       value: |
         感谢反馈！下面几项直接决定我们能不能复现：
 
-        - **客户端版本**：设置 → 关于页里显示的版本号（MSI 包名形如 `ximeyao-0.5.0-x86_64.msi`）
-        - **系统版本**：Windows 版本 + 系统内部版本号（如 Windows 11 专业版 10.0.26100）
+        - **已安装版本**：设置 → 关于页里显示的版本号；安装包文件名也能确认
+        - **安装类型**：CPU 版还是 CUDA 版；引擎是 librime 版还是 libxime 版
         - **所用输入方案**：如 wubi86 / wubi98 / 万象 / 墨奇等
         - **日志**：`%APPDATA%\Xime\logs\server.log` 里出问题时间附近的片段
 
@@ -18,9 +18,31 @@ body:
   - type: input
     id: client-version
     attributes:
-      label: 客户端版本
-      description: 设置 → 关于页显示的版本号，例如 0.5.0
-      placeholder: 0.5.0
+      label: 已安装版本
+      description: 设置 → 关于页显示的版本号；安装包文件名形如 ximeyao-0.6.1-x86_64.msi
+      placeholder: 0.6.1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-accel
+    attributes:
+      label: 安装的加速版本
+      description: 安装包文件名带 -cuda 是 CUDA 版，不带是 CPU 版
+      options:
+        - CPU 版
+        - CUDA 版
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-engine
+    attributes:
+      label: 输入引擎版本
+      description: 安装包文件名带 -libxime 是 libxime 版，不带是 librime 版
+      options:
+        - librime 版
+        - libxime 版
     validations:
       required: true
 
@@ -34,15 +56,6 @@ body:
         - Windows 8.1
         - Windows 7 / 更早
         - 其它
-    validations:
-      required: true
-
-  - type: input
-    id: os-build
-    attributes:
-      label: 系统版本号
-      description: winver 里的「版本」号，例如 10.0.26100
-      placeholder: 10.0.26100
     validations:
       required: true
 

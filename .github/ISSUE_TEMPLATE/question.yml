@@ -13,9 +13,31 @@ body:
   - type: input
     id: client-version
     attributes:
-      label: 客户端版本
-      description: 设置 → 关于页显示的版本号
-      placeholder: 0.5.0
+      label: 已安装版本
+      description: 设置 → 关于页显示的版本号；安装包文件名形如 ximeyao-0.6.1-x86_64.msi
+      placeholder: 0.6.1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-accel
+    attributes:
+      label: 安装的加速版本
+      description: 安装包文件名带 -cuda 是 CUDA 版，不带是 CPU 版
+      options:
+        - CPU 版
+        - CUDA 版
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-engine
+    attributes:
+      label: 输入引擎版本
+      description: 安装包文件名带 -libxime 是 libxime 版，不带是 librime 版
+      options:
+        - librime 版
+        - libxime 版
     validations:
       required: true
 
